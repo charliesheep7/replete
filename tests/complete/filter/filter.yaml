@@ -1,0 +1,65 @@
+no-partial:
+  matches:
+    - "--force"
+    - "--verbose"
+    - "clone"
+  result:
+    - "--force"
+    - "--verbose"
+    - "clone"
+  comments: >
+    No partial key present. All matches are returned unchanged.
+
+partial-prefix:
+  partial: "--ver"
+  matches:
+    - "--verbose"
+    - "--version"
+    - "--force"
+    - "clone"
+  result:
+    - "--verbose"
+    - "--version"
+  comments: >
+    "--verbose" and "--version" both start with "--ver". "--force" and
+    "clone" do not. The partial "--ver" is not itself present in the
+    matches list so the exact-match exclusion rule is not triggered.
+
+partial-exact-excluded:
+  partial: "--verbose"
+  matches:
+    - "--verbose"
+    - "--verbose-output"
+    - "clone"
+  result:
+    - "--verbose-output"
+  comments: >
+    "--verbose" is an exact match for the partial and is excluded: the
+    user has already typed it in full. "--verbose-output" starts with
+    "--verbose" and is longer, so it qualifies. "clone" does not start
+    with "--verbose".
+
+partial-no-match:
+  partial: "--xyz"
+  matches:
+    - "--verbose"
+    - "--version"
+    - "clone"
+  result: []
+  comments: >
+    No token starts with "--xyz". The result is empty, signalling to
+    the caller that there are no completions available.
+
+partial-matches-all:
+  partial: "--"
+  matches:
+    - "--force"
+    - "--verbose"
+    - "--version"
+  result:
+    - "--force"
+    - "--verbose"
+    - "--version"
+  comments: >
+    The partial "--" is a common prefix of all matches and is not itself
+    present in the list, so all three qualify. No exclusion applies.

@@ -1,0 +1,7 @@
+{
+  "exit": false,
+  "primaryCommand": "git",
+  "searchPath": ["clone"],
+  "isTokenCompletion": true,
+  "partialToken": "--re"
+}

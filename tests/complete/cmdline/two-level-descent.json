@@ -1,0 +1,6 @@
+{
+  "exit": false,
+  "primaryCommand": "docker",
+  "searchPath": ["container", "ls"],
+  "isTokenCompletion": false
+}

@@ -1,0 +1,69 @@
+empty-line:
+  line: ""
+  comments: >
+    Zero tokens after tokenization. Cannot determine a primary command.
+    The line is empty, so exit immediately.
+
+cursor-at-zero:
+  line: "git clone"
+  cursor: 0
+  comments: >
+    A cursor position of zero is always invalid, regardless of line content.
+    Exit without inspecting the line.
+
+cursor-mid-word:
+  line: "git clone"
+  cursor: 5
+  comments: >
+    Cursor position 5 falls on 'l' in "clone", which is not a space.
+    A non-space cursor position means the cursor is mid-word: not suitable
+    for completion. Exit.
+
+simple-root:
+  line: "git "
+  comments: >
+    Trailing space after the primary command with nothing else on the line.
+    searchPath is empty and isTokenCompletion is false. The full root token
+    list for git should be returned by the caller.
+
+root-partial-flag:
+  line: "git --ver"
+  comments: >
+    The line ends with a non-space token. There is more than one token and
+    no trailing space, so isTokenCompletion is true. "--ver" is the partial.
+    No plain (non-flag) tokens follow the primary command, so searchPath
+    is empty.
+
+root-partial-command:
+  line: "git cl"
+  comments: >
+    The partial token "cl" does not start with a dash, but it is still the
+    token being completed, not a resolved subcommand. isTokenCompletion is
+    true. searchPath is empty: the partial is not yet in the search path.
+
+one-level-descent:
+  line: "git clone "
+  comments: >
+    "clone" is a resolved plain (non-flag) token followed by a trailing
+    space, so it enters the search path. isTokenCompletion is false.
+
+one-level-with-partial:
+  line: "git clone --re"
+  comments: >
+    "clone" is a resolved plain token contributing to the search path.
+    The line ends with "--re" and no trailing space, so isTokenCompletion
+    is true and partialToken is "--re".
+
+two-level-descent:
+  line: "docker container ls "
+  comments: >
+    Two plain tokens after the primary command both resolved before the
+    trailing space. searchPath contains both in order. isTokenCompletion
+    is false.
+
+flags-ignored-in-path:
+  line: "git --verbose clone "
+  comments: >
+    "--verbose" starts with a dash and is not a plain token, so it does
+    not contribute to the search path. "clone" does. The search path
+    reflects only plain (non-flag) resolved tokens after the primary command.
