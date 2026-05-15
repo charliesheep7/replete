@@ -1,0 +1,14 @@
+[
+  {
+    "aliases": ["-c"],
+    "arguments": [
+      {
+        "default": "auto",
+        "name": "when",
+        "required": true
+      }
+    ],
+    "name": "--color",
+    "type": "option"
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "name": "FILE",
+    "repeatable": true,
+    "required": false,
+    "type": "argument"
+  }
+]

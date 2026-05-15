@@ -1,0 +1,90 @@
+space-separator-required:
+  input: "  -o, --output <FILE>    Write output to FILE instead of stdout"
+  comments: >
+    The space between the option name and <FILE> indicates space-separator
+    syntax. Angle brackets around FILE signal the argument is required. This
+    is the most common option form.
+
+equals-separator-no-carets:
+  input: "      --scheme=SCHEME    Scoring scheme [default|path|history]"
+  comments: >
+    The = is embedded directly in the name as written in the help text,
+    indicating equals-only separator syntax. The bare uppercase word with no
+    surrounding brackets means the argument is required. The pipe-separated
+    list in square brackets at the end of the description is a common notation
+    for an enumerated set of accepted values and should populate the values
+    array.
+
+optional-equals:
+  input: "   -m, --multi[=MAX]    Enable multi-select with tab/shift-tab"
+  comments: >
+    The [=MAX] notation means the entire argument clause including the =
+    separator is optional. This option is usable as a plain boolean flag
+    (--multi) or with a value (--multi=4). The separator must be = only, not
+    space: --multi 4 is not valid syntax for this option. argument.required
+    is false because the whole clause can be omitted.
+
+optional-equals-with-carets:
+  input: "     --hyperlink[=<when>]    Add a terminal hyperlink to each path in the output"
+  comments: >
+    Like --multi[=MAX] but the value itself is wrapped in angle brackets.
+    The outer square brackets make the =<when> clause optional; the inner
+    angle brackets on <when> are purely notational and do not change the
+    optionality. The argument name should be extracted as 'when' without
+    angle brackets. separator is =, required is false.
+
+enumerated-values:
+  input: "    --layout=LAYOUT    Choose layout: [default|reverse|reverse-list]"
+  comments: >
+    The colon after 'Choose layout' introduces an enumerated list. The
+    pipe-separated values inside square brackets should be extracted into
+    the values array. The = in the option syntax means equals-only separator.
+    LAYOUT is bare uppercase so the argument is required.
+
+with-documented-default:
+  input: "  -c, --color <when>    Specify when to use colored output [default: auto]"
+  comments: >
+    The [default: VALUE] pattern at the end of the description is a standard
+    convention for documenting an argument's default value. This should be
+    extracted into argument.default. The argument name 'when' comes from
+    the space-separated <when> and is required (angle brackets).
+
+with-env-var:
+  input: "      --cache-dir <CACHE_DIR>    Path to the cache directory [env: UV_CACHE_DIR=]"
+  comments: >
+    An option that takes a value AND documents an environment variable override.
+    The [env: NAME=] inline notation is common in clap-based tools. The env
+    field should contain UV_CACHE_DIR without the trailing = sign. The argument
+    is required (angle brackets, space separator).
+
+multi-argument:
+  input: "      --set <VARIABLE> <VALUE>    Override <VARIABLE> with <VALUE>"
+  comments: >
+    Two separate required argument slots appearing sequentially after the option
+    name. This is a genuinely multi-valued option, not a single complex argument.
+    The arguments array must have two entries in order: VARIABLE then VALUE,
+    both required, both space-separated. The repetition of <VARIABLE> and
+    <VALUE> in the description is explanatory prose, not additional slots.
+
+concat-separator:
+  input: "   -p[N]    Open N tab pages (default: one for each file)"
+  comments: >
+    The optional value is appended directly to the short flag name with no
+    separator at all: -p4 is valid, -p 4 and -p=4 are not. This concat
+    separator syntax is common in vim. The argument is not required since
+    -p alone is valid. The option name is -p (without the N).
+
+concat-multi-slot:
+  input: "   -V[N][fname]    Be verbose [level N] [log messages to fname]"
+  comments: >
+    Two optional arguments both using concat separator syntax, appended
+    sequentially with no delimiters. -V, -V2, and -V2logfile are all valid.
+    Each slot is a separate entry in the arguments array with separator concat
+    and required false. N comes before fname as written.
+
+repeatable-option:
+  input: "  -e, --exclude <pattern>    Exclude files/directories matching the given glob. Multiple exclude patterns can be specified."
+  comments: >
+    The description explicitly states the option can be specified more than
+    once to accumulate values. This is the key signal for repeatable: true.
+    The argument itself (pattern) is required when the option is used.

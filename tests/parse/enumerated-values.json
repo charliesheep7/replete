@@ -1,0 +1,14 @@
+[
+  {
+    "arguments": [
+      {
+        "name": "LAYOUT",
+        "required": true,
+        "separator": "=",
+        "values": ["default", "reverse", "reverse-list"]
+      }
+    ],
+    "name": "--layout",
+    "type": "option"
+  }
+]

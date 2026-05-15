@@ -1,0 +1,13 @@
+[
+  {
+    "arguments": [
+      {
+        "name": "CACHE_DIR",
+        "required": true
+      }
+    ],
+    "env": "UV_CACHE_DIR",
+    "name": "--cache-dir",
+    "type": "option"
+  }
+]

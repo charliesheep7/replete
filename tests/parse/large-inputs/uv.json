@@ -1,0 +1,63 @@
+[
+  {
+    "aliases": ["-q"],
+    "name": "--quiet",
+    "repeatable": true,
+    "type": "flag"
+  },
+  {
+    "aliases": ["-v"],
+    "name": "--verbose",
+    "repeatable": true,
+    "type": "flag"
+  },
+  {
+    "arguments": [
+      {
+        "name": "COLOR_CHOICE",
+        "required": true,
+        "values": ["auto", "always", "never"]
+      }
+    ],
+    "name": "--color",
+    "type": "option"
+  },
+  {
+    "env": "UV_NO_CACHE",
+    "name": "--no-cache",
+    "type": "flag"
+  },
+  {
+    "arguments": [
+      {
+        "name": "CACHE_DIR",
+        "required": true
+      }
+    ],
+    "env": "UV_CACHE_DIR",
+    "name": "--cache-dir",
+    "type": "option"
+  },
+  {
+    "env": "UV_MANAGED_PYTHON",
+    "name": "--managed-python",
+    "type": "flag"
+  },
+  {
+    "env": "UV_NO_MANAGED_PYTHON",
+    "name": "--no-managed-python",
+    "type": "flag"
+  },
+  {
+    "arguments": [
+      {
+        "name": "ALLOW_INSECURE_HOST",
+        "required": true
+      }
+    ],
+    "env": "UV_INSECURE_HOST",
+    "name": "--allow-insecure-host",
+    "repeatable": true,
+    "type": "option"
+  }
+]

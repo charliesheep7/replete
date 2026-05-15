@@ -1,0 +1,14 @@
+[
+  {
+    "aliases": ["-o"],
+    "arguments": [
+      {
+        "name": "FILE",
+        "required": true,
+        "separator": "space"
+      }
+    ],
+    "name": "--output",
+    "type": "option"
+  }
+]

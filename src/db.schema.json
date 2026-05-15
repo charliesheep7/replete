@@ -1,0 +1,357 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "replete/db/v1",
+  "title": "Replete Database",
+  "description": "Local database of structured CLI help metadata used by replete for tab completion and interactive help browsing.",
+  "type": "object",
+  "required": ["schema", "apps"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {
+      "type": "integer",
+      "const": 1,
+      "description": "Schema version. Increment when making breaking changes to enable forward-compatible migration."
+    },
+    "apps": {
+      "type": "object",
+      "description": "App entries keyed by root command name for O(1) lookup. Each key is the command as typed (e.g. 'git', 'uv').",
+      "additionalProperties": { "$ref": "#/$defs/AppEntry" }
+    }
+  },
+
+  "$defs": {
+
+    "AppEntry": {
+      "type": "object",
+      "title": "App Entry",
+      "description": "All parsed help metadata for a single CLI application.",
+      "required": ["version", "addedAt", "updatedAt", "rawHelp", "tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "Version of the application at the time the help tree was last parsed.",
+          "examples": ["2.47.0", "0.11.8", "0.72.0"]
+        },
+        "addedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 UTC timestamp of when this app was first added to the database."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "ISO 8601 UTC timestamp of when this app's help tree was last reparsed."
+        },
+        "rawHelp": {
+          "type": "string",
+          "description": "Verbatim output of '<app> --help' (stdout + stderr combined). Compared against fresh help output to determine whether a reparse is needed; if identical, the stored tokens are still valid."
+        },
+        "tokens": {
+          "type": "array",
+          "description": "Top-level tokens parsed from the app's root help output.",
+          "items": { "$ref": "#/$defs/Token" }
+        }
+      }
+    },
+
+    "Token": {
+      "type": "object",
+      "title": "Token",
+      "description": "A single parsed element from CLI help text: a subcommand, boolean flag, value-taking option, or positional argument.",
+      "required": ["name", "type"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "The token exactly as typed on the command line.",
+          "examples": ["--verbose", "clone", "--output", "branch", "-1", "+"]
+        },
+        "type": {
+          "type": "string",
+          "enum": ["command", "flag", "option", "argument"],
+          "description": "Token kind. 'command': a subcommand with its own help subtree (e.g. 'clone' in git clone). 'flag': a boolean switch that never takes a value (e.g. --verbose, --dry-run). 'option': a flag that takes one or more value arguments (e.g. --output <file>, --set <key> <value>, --multi[=MAX]). 'argument': a positional parameter (e.g. <branch> in git checkout, [pattern] in fd)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Short human-readable description extracted verbatim or lightly summarised from the help text."
+        },
+        "aliases": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "Alternative names for this token, typically short forms. May include non-standard forms such as '-.' (ripgrep --hidden) or numeric flags like '-1'.",
+          "default": [],
+          "examples": [["-v"], ["-o"], ["-."], ["-m"]]
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether this token must be supplied for the command to be valid.",
+          "default": false
+        },
+        "repeatable": {
+          "type": "boolean",
+          "description": "Whether this token may be specified more than once. True for escalating flags (e.g. -v -v -v for increasing verbosity) and options that accumulate values (e.g. --exclude can appear many times in fd/rg).",
+          "default": false
+        },
+        "env": {
+          "type": "string",
+          "description": "Name of the environment variable that sets or overrides this option (e.g. UV_NO_CACHE, JUST_DRY_RUN). Omit if none is documented."
+        },
+        "negates": {
+          "type": "string",
+          "description": "The 'name' of the token that this token negates. Used to express --no-X / --X pairs (e.g. '--no-hidden' negates '--hidden'). Omit if this token is not a negation."
+        },
+        "arguments": {
+          "type": "array",
+          "description": "Value slots consumed by this token. Present on 'option' tokens and optionally on 'argument' tokens with constrained values. Most options have one entry; some take multiple positional values sequentially (e.g. --set <KEY> <VALUE> has two). Absent on 'flag' and 'command' tokens.",
+          "items": { "$ref": "#/$defs/Argument" },
+          "minItems": 1
+        },
+        "rawHelp": {
+          "type": "string",
+          "description": "Verbatim help output for this subcommand (e.g. output of 'git clone --help'). Present only on 'command' tokens that have been traversed. Absent if the depth limit was reached before this command was processed. Used for per-subcommand change detection."
+        },
+        "tokens": {
+          "type": "array",
+          "description": "Child tokens parsed from this subcommand's own help output. Present only on 'command' tokens that have been traversed.",
+          "items": { "$ref": "#/$defs/Token" }
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "Flags never take arguments, and are never subcommands with their own help subtrees.",
+          "if": {
+            "properties": { "type": { "const": "flag" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": { "arguments": false, "rawHelp": false, "tokens": false }
+          }
+        },
+        {
+          "$comment": "Only command tokens have child help trees. Options, flags, and positional arguments do not.",
+          "if": {
+            "properties": { "type": { "enum": ["flag", "option", "argument"] } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": { "rawHelp": false, "tokens": false }
+          }
+        },
+        {
+          "$comment": "Command tokens do not consume inline value arguments.",
+          "if": {
+            "properties": { "type": { "const": "command" } },
+            "required": ["type"]
+          },
+          "then": {
+            "properties": { "arguments": false }
+          }
+        }
+      ]
+    },
+
+    "Argument": {
+      "type": "object",
+      "title": "Argument",
+      "description": "Describes a single value slot consumed by an option or positional argument token.",
+      "required": ["name", "required"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Display name for this argument slot as shown in the help text. Used in POSIX notation rendering: required → <NAME>, optional → [NAME].",
+          "examples": ["FILE", "SCHEME", "branch", "KEY", "VALUE", "N", "GLOB"]
+        },
+        "required": {
+          "type": "boolean",
+          "description": "Whether this argument slot must be provided. Controls display notation (true → <NAME>, false → [NAME]) and completion behaviour. For options like --multi[=MAX], this is false because the entire argument clause — including the = separator — is optional, making the option usable as a plain flag."
+        },
+        "default": {
+          "type": ["string", "null"],
+          "description": "Default value as documented in the help text. Null if no default is stated.",
+          "default": null,
+          "examples": ["auto", "none", "1000", null]
+        },
+        "separator": {
+          "type": "string",
+          "enum": ["space", "=", "either", "concat"],
+          "description": "How the value attaches to its flag token. 'space': --opt VALUE (space-separated). '=': --opt=VALUE only (e.g. --multi[=MAX]). 'either': both --opt VALUE and --opt=VALUE are accepted — the most common case and the default. 'concat': value is appended directly with no separator (e.g. vim -p4, -V2logfile, -o3).",
+          "default": "either"
+        },
+        "values": {
+          "type": ["array", "null"],
+          "description": "Enumerated set of accepted values, when the argument is constrained to a known list. Null if the argument accepts arbitrary input.",
+          "items": { "type": "string" },
+          "default": null,
+          "examples": [
+            ["auto", "always", "never"],
+            ["default", "path", "history"],
+            ["rounded", "sharp", "bold", "block", "double", "none"]
+          ]
+        }
+      }
+    }
+
+  },
+
+  "examples": [
+    {
+      "schema": 1,
+      "apps": {
+        "fzf": {
+          "version": "0.72.0",
+          "addedAt": "2026-05-02T13:01:37Z",
+          "updatedAt": "2026-05-02T13:01:37Z",
+          "rawHelp": "fzf is an interactive filter program...",
+          "tokens": [
+            {
+              "name": "--exact",
+              "type": "flag",
+              "description": "Enable exact-match",
+              "aliases": ["-e"],
+              "required": false,
+              "repeatable": false
+            },
+            {
+              "name": "--multi",
+              "type": "option",
+              "description": "Enable multi-select with tab/shift-tab",
+              "aliases": ["-m"],
+              "required": false,
+              "repeatable": false,
+              "arguments": [
+                {
+                  "name": "MAX",
+                  "required": false,
+                  "default": null,
+                  "separator": "=",
+                  "values": null
+                }
+              ]
+            },
+            {
+              "name": "--scheme",
+              "type": "option",
+              "description": "Scoring scheme",
+              "aliases": [],
+              "required": false,
+              "repeatable": false,
+              "arguments": [
+                {
+                  "name": "SCHEME",
+                  "required": true,
+                  "default": "default",
+                  "separator": "=",
+                  "values": ["default", "path", "history"]
+                }
+              ]
+            },
+            {
+              "name": "--layout",
+              "type": "option",
+              "description": "Choose layout",
+              "aliases": [],
+              "required": false,
+              "repeatable": false,
+              "arguments": [
+                {
+                  "name": "LAYOUT",
+                  "required": true,
+                  "default": "default",
+                  "separator": "either",
+                  "values": ["default", "reverse", "reverse-list"]
+                }
+              ]
+            }
+          ]
+        },
+        "just": {
+          "version": "1.40.0",
+          "addedAt": "2026-05-02T13:01:37Z",
+          "updatedAt": "2026-05-02T13:01:37Z",
+          "rawHelp": "just a command runner...",
+          "tokens": [
+            {
+              "name": "--dry-run",
+              "type": "flag",
+              "description": "Print what just would do without doing it",
+              "aliases": ["-n"],
+              "required": false,
+              "repeatable": false,
+              "env": "JUST_DRY_RUN"
+            },
+            {
+              "name": "--set",
+              "type": "option",
+              "description": "Override <VARIABLE> with <VALUE>",
+              "aliases": [],
+              "required": false,
+              "repeatable": true,
+              "arguments": [
+                { "name": "VARIABLE", "required": true, "separator": "space" },
+                { "name": "VALUE",    "required": true, "separator": "space" }
+              ]
+            },
+            {
+              "name": "--verbose",
+              "type": "flag",
+              "description": "Use verbose output",
+              "aliases": ["-v"],
+              "required": false,
+              "repeatable": true,
+              "env": "JUST_VERBOSE"
+            }
+          ]
+        },
+        "git": {
+          "version": "2.47.0",
+          "addedAt": "2026-05-02T13:01:37Z",
+          "updatedAt": "2026-05-02T13:01:37Z",
+          "rawHelp": "usage: git [--version] [--help] ...",
+          "tokens": [
+            {
+              "name": "clone",
+              "type": "command",
+              "description": "Clone a repository into a new directory",
+              "aliases": [],
+              "required": false,
+              "repeatable": false,
+              "rawHelp": "usage: git clone [<options>] [--] <repo> [<dir>]...",
+              "tokens": [
+                {
+                  "name": "--depth",
+                  "type": "option",
+                  "description": "Create a shallow clone of that depth",
+                  "aliases": [],
+                  "required": false,
+                  "repeatable": false,
+                  "arguments": [
+                    { "name": "DEPTH", "required": true, "separator": "space" }
+                  ]
+                },
+                {
+                  "name": "<repository>",
+                  "type": "argument",
+                  "description": "The repository to clone from",
+                  "aliases": [],
+                  "required": true,
+                  "repeatable": false
+                }
+              ]
+            },
+            {
+              "name": "--no-pager",
+              "type": "flag",
+              "description": "Do not pipe Git output into a pager",
+              "aliases": [],
+              "required": false,
+              "repeatable": false,
+              "negates": "--pager"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

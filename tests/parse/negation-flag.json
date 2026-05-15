@@ -1,0 +1,7 @@
+[
+  {
+    "name": "--no-ignore",
+    "negates": "--ignore",
+    "type": "flag"
+  }
+]

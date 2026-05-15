@@ -1,0 +1,7 @@
+[
+  {
+    "aliases": ["-."],
+    "name": "--hidden",
+    "type": "flag"
+  }
+]

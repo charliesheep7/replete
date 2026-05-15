@@ -1,0 +1,21 @@
+required-positional:
+  input: "  <repository>    The remote repository to clone from"
+  comments: >
+    Angle brackets are the POSIX convention for a required positional argument.
+    The name should be extracted without the brackets; required is true. This
+    is a positional argument token, structurally distinct from the argument
+    property on an option token.
+
+optional-positional:
+  input: "  [directory]    Local destination directory. Defaults to repository name if omitted."
+  comments: >
+    Square brackets are the POSIX convention for an optional positional argument.
+    The name should be extracted without the brackets; required is false. The
+    description confirms optionality but the brackets alone are sufficient signal.
+
+variadic-positional:
+  input: "  [FILE]...    Files to print and concatenate. Use '-' to read from standard input."
+  comments: >
+    The trailing ellipsis indicates this positional slot accepts multiple values.
+    repeatable should be true. The argument is optional (square brackets): zero
+    files is valid, triggering stdin behaviour as the description notes.

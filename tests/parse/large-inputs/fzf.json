@@ -1,0 +1,71 @@
+[
+  {
+    "aliases": ["-e"],
+    "name": "--exact",
+    "type": "flag"
+  },
+  {
+    "aliases": ["+x"],
+    "name": "--no-extended",
+    "type": "flag"
+  },
+  {
+    "arguments": [
+      {
+        "name": "SCHEME",
+        "required": true,
+        "separator": "=",
+        "values": ["default", "path", "history"]
+      }
+    ],
+    "name": "--scheme",
+    "type": "option"
+  },
+  {
+    "aliases": ["-m"],
+    "arguments": [
+      {
+        "name": "MAX",
+        "required": false,
+        "separator": "="
+      }
+    ],
+    "name": "--multi",
+    "type": "option"
+  },
+  {
+    "arguments": [
+      {
+        "name": "LAYOUT",
+        "required": true,
+        "separator": "=",
+        "values": ["default", "reverse", "reverse-list"]
+      }
+    ],
+    "name": "--layout",
+    "type": "option"
+  },
+  {
+    "arguments": [
+      {
+        "name": "STYLE",
+        "required": false,
+        "separator": "="
+      }
+    ],
+    "name": "--border",
+    "type": "option"
+  },
+  {
+    "arguments": [
+      {
+        "default": "0",
+        "name": "LINES",
+        "required": true,
+        "separator": "="
+      }
+    ],
+    "name": "--scroll-off",
+    "type": "option"
+  }
+]

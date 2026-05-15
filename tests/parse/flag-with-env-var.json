@@ -1,0 +1,8 @@
+[
+  {
+    "aliases": ["-n"],
+    "env": "UV_NO_CACHE",
+    "name": "--no-cache",
+    "type": "flag"
+  }
+]

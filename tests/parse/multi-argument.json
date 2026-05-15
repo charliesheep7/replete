@@ -1,0 +1,16 @@
+[
+  {
+    "arguments": [
+      {
+        "name": "VARIABLE",
+        "required": true
+      },
+      {
+        "name": "VALUE",
+        "required": true
+      }
+    ],
+    "name": "--set",
+    "type": "option"
+  }
+]

@@ -1,0 +1,14 @@
+[
+  {
+    "aliases": ["-m"],
+    "arguments": [
+      {
+        "name": "MAX",
+        "required": false,
+        "separator": "="
+      }
+    ],
+    "name": "--multi",
+    "type": "option"
+  }
+]

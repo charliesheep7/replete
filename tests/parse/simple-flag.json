@@ -1,0 +1,6 @@
+[
+  {
+    "name": "--dry-run",
+    "type": "flag"
+  }
+]

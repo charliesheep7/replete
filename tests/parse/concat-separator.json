@@ -1,0 +1,13 @@
+[
+  {
+    "arguments": [
+      {
+        "name": "N",
+        "required": false,
+        "separator": "concat"
+      }
+    ],
+    "name": "-p",
+    "type": "option"
+  }
+]

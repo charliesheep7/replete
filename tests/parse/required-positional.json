@@ -1,0 +1,7 @@
+[
+  {
+    "name": "repository",
+    "required": true,
+    "type": "argument"
+  }
+]

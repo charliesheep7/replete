@@ -1,17 +1,27 @@
 # replete
 
-**replete**: universal contextual command-line help, powered by AI.
+**replete** is universal contextual command-line help, powered by AI.
 
 ## Overview
 
 `replete` is a CLI tool that crawls the `--help` trees of CLI apps to build local databases of structured help metadata for them, then uses that database to provide context-aware tab completion and searchable help in the user's shell.
 
 For each targeted app, it works by:
-1. Running a command's built-in `--help`/`-h` output
+1. Running a command's `--help`/`-h`/`man <cmd>` output
 2. Using an LLM to parse it into structured JSON
 3. Fanning out recursively by spawning subprocesses to crawl the help trees of all subcommands, and their subcommands, etc.
-4. Storing the results in a local database file
+4. Accumulating the results and storing them locally
 5. Registering with the shell's completion feature at interactive time, with no additional LLM calls needed
+
+## Behaviors
+The tool needs to be aware of the version number of the application or command that it ran to construct its help database entries for that command or application. This should probably be stored at the Root level as a property of the JSON object representing the help tree for the app/command.
+
+The tool should keep a persistent cache of all of the raw help that it used and extracted from every command and subcommand. It will use this to check in the future as the versions of the applications change if the help has changed at all. If it hasn't changed at all, then the replete tool will know that there is no need to reparse the help text to update its database. But if there are changes in the help text for a specific command or subcommand, or if there are new commands, or switches or options, then it would need to reparse that text and potentially update its database. It should update its cached help each time that the user updates the help for a command.
+
+The tool should behave interactively, using FCF and bat. The FCF tool will provide an interactive experience where the user can search through the available commands, switches, options, subcommands, and press the tab key once they find the one they're looking for to add it to the command line. If what they have added is a sub-command, then the tool should dig down into the sub-commands help and instantly replace the help displayed with the help for that sub-command. But if the user has selected an option or a switch, then just add that option or switch to the command line and keep the current display. of help in the FCF view. Once the user presses enter. Commit to the tokens that have been selected so far and exit the FCF help picker.
+
+## Questions to Consider
+1. We need to keep track of whether a divergence has occurred between the application version for which help was constructed and the current version of the application that's been run when help is requested. The user might have updated the application since they built the help tree. But how can we do this without making the user wait at any point? Would it be possible to spawn a background process every time help is invoked that calls `--version` on the app or command being used, and compares it to the database entry. If they differ, it would check the help tree command by command, comparing the cached help text to the new help text observed, and where they differ, updating its database of parsed help.
 
 ## CLI Interface
 
@@ -21,19 +31,19 @@ replete <verb> [noun] [options]
 
 ### Verbs
 
-| Verb       | Description |
-|------------|-------------|
-| `add`      | Parse help for a command, store it in the database, and register it with the shell's completion feature |
-| `complete` | Return available completions for a given command-line string |
-| `parse`    | Parse help for a command and print results to stdout (does not store) |
-| `db`       | Print the path to the database file |
-| `list`     | List all root-level commands for which help trees exist in the database |
+| Verb       | Description                                                                                              |
+| ---------- | -------------------------------------------------------------------------------------------------------- |
+| `add`      | Parse help for a command, store it in the database, and register it with the shell's completion feature. |
+| `complete` | Return available completions for a given command-line string                                             |
+| `parse`    | Parse help for a command and print results to stdout (does not store)                                    |
+| `db`       | Print the path to the database file                                                                      |
+| `list`     | List all root-level commands for which help trees exist in the database                                  |
 
 ### Common Options
 
 | Option | Default | Description |
 |--------|---------|-------------|
-| `--model` | `gpt-5.4` | LLM model to use for parsing help text |
+| `--model` | `gpt-5.4` | LLM model to use (via litellm) |
 | `--throttle-limit` | `5` | Max parallel LLM calls when processing subcommands |
 | `--depth` | unlimited | Max depth to traverse the help trees, i.e., number of subcommands to process (0 = do not travel at all) |
 | `--verbose` | false | Emit detailed progress information to stderr |
@@ -94,7 +104,7 @@ Each token represents a help item: a subcommand, option, switch, etc.
 | `aliases` | string | Short form of the token | -v; -f |
 | `required` | bool | Whether the token is required | true; false |
 | `argument` | object | Describes the token's argument, if any | - | 
-| `tokens` | Token[] | Nested tokens for subcommands (up to 3 levels deep) | - |
+| `tokens` | Token[] | Nested tokens for subcommands | - |
 
 #### Argument Object
 
@@ -122,13 +132,18 @@ Here's an example of an enumerated argument:
 }
 ```
 
-Since `layout` is optional, it would be shown as `[layout]` instead of `<layout>`.
+Since `layout` is optional, it would be shown as `[layout]` instead of `<layout>`, following POSIX convention where angle brackets denote required arguments and square brackets denote optional ones.
 
 #### Token Types
 
 - **`command`** — A subcommand (e.g., `clone` in `git clone`, `install` in `pip install`, `ls` in `docker container ls`)
-- **`option`** — A flag that can takes an argument (e.g., `--output FILE`)
+- **`argument`** — A positional argument to a command or option (e.g., `<branch>` in `git checkout`, `<path>` in `--output <path>`). Arguments can be required or optional, and may have enumerated values via the `values` property.
+- **`option`** — A flag that takes an argument (e.g., `--output FILE`)
 - **`switch`** — A boolean flag with no argument (e.g., `--verbose`)
+
+The `argument` type is used both for:
+1. **Command arguments** — positional parameters listed after a subcommand (e.g., `git clone <url> [<directory>]`)
+2. **Option arguments** — values passed to an option (e.g., `--scheme <default|path|history>`). When an option has an argument, the option token's `argument` field is populated *and* an `argument`-type child token may also appear to represent the argument position in the help tree.
 
 ## Verb Behaviors
 
@@ -167,13 +182,7 @@ Both stdout and stderr of the help command are captured.
 **LLM call:**
 - System prompt is loaded from an `extract.md` file located alongside the replete tool at install time
 - User message: `The command that was run to produce this help text was \`<command>\`.\n\n<help_text>`
-- Response is streamed; progress is reported while streaming (see Progress Reporting below)
 - Response is parsed as JSON; items where `name` equals `<command>` itself or is null are filtered out
-
-**Progress reporting:**
-- Expected item count ≈ `round(0.85 * number_of_help_text_lines)`
-- As LLM tokens stream in, count occurrences of `"name":` in the received text to track progress
-- Display a progress bar on stderr until the expected count is reached
 
 ```
 replete parse git
@@ -235,9 +244,10 @@ Returns completions for the given command-line string. Used by shell completion 
   - `command` → bright cyan
   - `option` → bright magenta
   - `switch` → bright blue
-- Argument notation:
-  - If `argument.values` exists: append ` [val1|val2|...]` if `argument.required`, else ` <val1|val2|...>`
-  - Otherwise: append ` [NAME]` if `argument.required`, else ` <NAME>` (name uppercased)
+  - `argument` → bright yellow
+- Argument notation (POSIX convention: `<...>` = required, `[...]` = optional):
+  - If `argument.values` exists: append `<val1|val2|...>` if `argument.required`, else `[val1|val2|...]`
+  - Otherwise: append `<NAME>` if `argument.required`, else `[NAME]` (name uppercased)
 - Aliases are appended to the name with `/` separator before the argument notation
 
 ```
@@ -283,7 +293,7 @@ You are a shell command completer. Return valid completions for the input comman
 
 * Return one item (and up to one argument placeholder, where needed) per line, with no other content.
 * Return full names instead of aliases whenever possible, e.g., `--verbose`, not `-v`.
-* Use square brackets to indicate required arguments and carets to indicate optional ones: e.g., `[branch_name]` is a required argument; `<remote_name>` is an optional one.
+* Use angle brackets to indicate required arguments and square brackets to indicate optional ones: e.g., `<branch_name>` is a required argument; `[remote_name]` is an optional one.
 * Return more common completions first.
 ```
 
@@ -303,14 +313,7 @@ You are a shell command completer. Return valid completions for the input comman
 
 ### Models
 
-The `--model` parameter selects the LLM. Known working values include:
-- `gpt-4o-mini` (default — good balance of speed, cost, quality)
-- `gpt-4o`
-- `gemini-2.0-flash-lite`
-
-### LLM Integration
-
-For now, use `litellm` with GPT 5.4 as the model.
+The `--model` parameter selects the LLM, passed through `litellm`. The default is `gpt-5.4`.
 
 ### `extract.md` System Prompt
 
@@ -365,7 +368,10 @@ The `register` verb emits shell-specific code to stdout (or directly mutates the
 
 ## Notes and Known Issues
 
-- Help tree traversal is currently limited to 3 levels deep (top → subcommand → sub-subcommand)
+- Help tree traversal depth is controlled by the `--depth` option (unlimited by default; 0 = top level only)
 - Parallel processing of subcommands was scaffolded but disabled in the PowerShell version (commented out); the Python version should implement it properly using `asyncio` or `concurrent.futures`
 - The `complete` verb's token search ignores flags (tokens starting with `-`) when traversing the tree — only plain command arguments are used to navigate levels
 - The ad-hoc completion cache stores the full completions as a single string in a CSV column; the Python version should use a more robust cache format (e.g., SQLite or JSON)
+
+
+## Tests

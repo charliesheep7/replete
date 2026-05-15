@@ -1,0 +1,13 @@
+[
+  {
+    "arguments": [
+      {
+        "name": "SCHEME",
+        "required": true,
+        "separator": "="
+      }
+    ],
+    "name": "--scheme",
+    "type": "option"
+  }
+]

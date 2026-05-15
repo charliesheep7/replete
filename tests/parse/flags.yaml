@@ -1,0 +1,58 @@
+simple-flag:
+  input: "    --dry-run    Don't actually run anything, just show what would happen"
+  comments: >
+    A long-form boolean flag with no argument. The double-dash prefix and the
+    complete absence of any value syntax (no angle brackets, no =VALUE, no [VALUE])
+    means this can only be a flag. Description text is irrelevant to the type
+    inference here.
+
+short-and-long-flag:
+  input: "  -v, --verbose    Be more verbose"
+  comments: >
+    Canonical short and long form pair. The long form is the canonical name;
+    the short form becomes an alias. The comma-space separator between them
+    is standard help text formatting, not part of either name.
+
+long-only-flag:
+  input: "      --no-pager    Do not pipe Git output into a pager"
+  comments: >
+    A flag with only a long form and no short alias. The aliases array should
+    be empty. The leading whitespace depth is greater than usual but irrelevant
+    to the parse result.
+
+numeric-short-flag:
+  input: "   -1    Limit to a single result and quit immediately"
+  comments: >
+    A flag whose name is a single digit rather than a letter. The schema permits
+    any string as a token name. There is no long form so no aliases.
+
+dot-short-flag:
+  input: "  -., --hidden    Search hidden files and directories"
+  comments: >
+    An unusual short alias that uses a dot rather than a letter, as seen in
+    ripgrep. The full alias including the dot must be preserved exactly. The long
+    form --hidden is the canonical name and -. is the alias.
+
+negation-flag:
+  input: "      --no-ignore    Show results from files that would otherwise be ignored by .gitignore"
+  comments: >
+    A flag whose --no- prefix signals that it negates a corresponding positive
+    flag. The negates field should reference the canonical positive counterpart
+    --ignore. The LLM must infer the counterpart name from the prefix, not from
+    seeing both flags in the same input.
+
+repeatable-flag:
+  input: "    -v, --verbose...    Use verbose output"
+  comments: >
+    The trailing ellipsis after the flag name is the clap framework convention
+    for a flag that may be specified more than once. Each repetition increments
+    a counter (e.g. -v -v -v for increasing verbosity). repeatable should be
+    true. The ellipsis is not part of the token name.
+
+flag-with-env-var:
+  input: "   -n, --no-cache    Avoid reading from or writing to the cache [env: UV_NO_CACHE=]"
+  comments: >
+    A boolean flag that also documents an environment variable override using
+    the inline [env: NAME=] notation common in clap-based tools. The env field
+    should be populated with the variable name only, without the trailing =
+    sign which is part of the notation syntax, not the variable name.

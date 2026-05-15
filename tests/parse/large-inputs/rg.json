@@ -1,0 +1,62 @@
+[
+  {
+    "aliases": ["-g"],
+    "arguments": [
+      {
+        "name": "GLOB",
+        "required": true,
+        "separator": "="
+      }
+    ],
+    "name": "--glob",
+    "repeatable": true,
+    "type": "option"
+  },
+  {
+    "aliases": ["-."],
+    "name": "--hidden",
+    "type": "flag"
+  },
+  {
+    "aliases": ["-L"],
+    "name": "--follow",
+    "type": "flag"
+  },
+  {
+    "name": "--no-ignore",
+    "negates": "--ignore",
+    "type": "flag"
+  },
+  {
+    "aliases": ["-t"],
+    "arguments": [
+      {
+        "name": "TYPE",
+        "required": true,
+        "separator": "="
+      }
+    ],
+    "name": "--type",
+    "repeatable": true,
+    "type": "option"
+  },
+  {
+    "aliases": ["-T"],
+    "arguments": [
+      {
+        "name": "TYPE",
+        "required": true,
+        "separator": "="
+      }
+    ],
+    "name": "--type-not",
+    "repeatable": true,
+    "type": "option"
+  },
+  {
+    "aliases": ["-u"],
+    "name": "--unrestricted",
+    "repeatable": true,
+    "type": "flag"
+  }
+]

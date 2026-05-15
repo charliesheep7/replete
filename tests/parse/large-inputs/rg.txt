@@ -1,0 +1,38 @@
+FILTER OPTIONS:
+    -g GLOB, --glob=GLOB
+        Include or exclude files and directories for searching that match the
+        given glob. This always overrides any other ignore logic. Multiple glob
+        flags may be used. Precede a glob with a ! to exclude it.
+
+    -., --hidden
+        Search hidden files and directories. By default, hidden files and
+        directories are skipped. Note that if a hidden file or directory is
+        whitelisted in an ignore file, then it will be searched even if this
+        flag isn't provided.
+
+        This flag can be disabled with --no-hidden.
+
+    -L, --follow
+        This flag instructs ripgrep to follow symbolic links while traversing
+        directories. This behavior is disabled by default.
+
+        This flag can be disabled with --no-follow.
+
+    --no-ignore
+        When set, ignore files such as .gitignore, .ignore and .rgignore will
+        not be respected.
+
+        This flag can be disabled with --ignore.
+
+    -t TYPE, --type=TYPE
+        This flag limits ripgrep to searching files matching TYPE. Multiple
+        -t/--type flags may be provided. Use the --type-list flag to list all
+        available types.
+
+    -T TYPE, --type-not=TYPE
+        Do not search files matching TYPE. Multiple -T/--type-not flags may
+        be provided. Use the --type-list flag to list all available types.
+
+    -u, --unrestricted
+        Reduces the level of smart filtering. Repeated uses of this flag
+        reduce the filtering even further.

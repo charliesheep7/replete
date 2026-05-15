@@ -1,0 +1,14 @@
+[
+  {
+    "aliases": ["-e"],
+    "arguments": [
+      {
+        "name": "pattern",
+        "required": true
+      }
+    ],
+    "name": "--exclude",
+    "repeatable": true,
+    "type": "option"
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "arguments": [
+      {
+        "name": "when",
+        "required": false,
+        "separator": "="
+      }
+    ],
+    "name": "--hyperlink",
+    "type": "option"
+  }
+]

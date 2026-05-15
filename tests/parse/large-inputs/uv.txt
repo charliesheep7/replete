@@ -1,0 +1,30 @@
+Global options:
+  -q, --quiet...
+          Use quiet output
+  -v, --verbose...
+          Use verbose output
+      --color <COLOR_CHOICE>
+          Control the use of color in output [possible values: auto, always, never]
+      --no-cache
+          Avoid reading from or writing to the cache, instead using a temporary
+          directory for the duration of the operation [env: UV_NO_CACHE=]
+      --cache-dir <CACHE_DIR>
+          Path to the cache directory [env: UV_CACHE_DIR=]
+      --managed-python
+          Require use of uv-managed Python versions [env: UV_MANAGED_PYTHON=]
+      --no-managed-python
+          Disable use of uv-managed Python versions [env: UV_NO_MANAGED_PYTHON=]
+      --offline
+          Disable network access [env: UV_OFFLINE=]
+      --allow-insecure-host <ALLOW_INSECURE_HOST>
+          Allow insecure connections to a host. Can be provided multiple times.
+          [env: UV_INSECURE_HOST=]
+      --no-progress
+          Hide all progress outputs [env: UV_NO_PROGRESS=]
+      --directory <DIRECTORY>
+          Change to the given directory prior to running the command
+          [env: UV_WORKING_DIR=]
+  -h, --help
+          Display the concise help for this command
+  -V, --version
+          Display the uv version

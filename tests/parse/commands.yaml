@@ -1,0 +1,15 @@
+simple-command:
+  input: "  clone    Clone a repository into a new directory"
+  comments: >
+    A basic subcommand entry as it appears in a root-level help listing. At
+    parse time only the name and description are extracted. The tokens array
+    is populated later by recursive traversal and should not be present in the
+    initial parse result.
+
+default-command:
+  input: "  prompt*    Execute a prompt"
+  comments: >
+    The trailing asterisk is the Click/Typer framework convention for marking
+    the default command — the one that runs when no subcommand is specified.
+    The asterisk is a display annotation only and must not be included in the
+    token name. The name should be 'prompt', not 'prompt*'.

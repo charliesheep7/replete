@@ -1,0 +1,8 @@
+[
+  {
+    "aliases": ["-v"],
+    "name": "--verbose",
+    "repeatable": true,
+    "type": "flag"
+  }
+]
