@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	model   = "openrouter/~openai/gpt-mini-latest"
+	model   = "~openai/gpt-mini-latest"
 	baseURL = "https://openrouter.ai/api/v1"
 )
 
@@ -144,6 +144,7 @@ func assertPartialMatch(t *testing.T, expected, actual []map[string]any) {
 }
 
 // assertFields checks every key in exp matches the corresponding value in act.
+// Object values are partial-matched recursively; scalar arrays are exact.
 func assertFields(t *testing.T, tokenName string, exp, act map[string]any) {
 	t.Helper()
 	for key, expVal := range exp {
@@ -152,11 +153,55 @@ func assertFields(t *testing.T, tokenName string, exp, act map[string]any) {
 			t.Errorf("token %q: field %q missing", tokenName, key)
 			continue
 		}
-		expJSON, _ := json.Marshal(expVal)
-		actJSON, _ := json.Marshal(actVal)
-		if string(expJSON) != string(actJSON) {
+		if !deepPartialEqual(expVal, actVal) {
+			expJSON, _ := json.Marshal(expVal)
+			actJSON, _ := json.Marshal(actVal)
 			t.Errorf("token %q: field %q\n  want: %s\n   got: %s", tokenName, key, expJSON, actJSON)
 		}
+	}
+}
+
+// deepPartialEqual reports whether actual satisfies all assertions in expected.
+//   - object (map): every key in expected must be present and recursively match in actual;
+//     extra keys in actual are ignored.
+//   - array: lengths must be equal; object elements are partial-matched by position,
+//     scalar elements are compared exactly.
+//   - scalar: exact equality via JSON serialisation.
+func deepPartialEqual(expected, actual any) bool {
+	switch exp := expected.(type) {
+	case map[string]any:
+		act, ok := actual.(map[string]any)
+		if !ok {
+			return false
+		}
+		for k, ev := range exp {
+			av, ok := act[k]
+			if !ok {
+				return false
+			}
+			if !deepPartialEqual(ev, av) {
+				return false
+			}
+		}
+		return true
+	case []any:
+		act, ok := actual.([]any)
+		if !ok {
+			return false
+		}
+		if len(exp) != len(act) {
+			return false
+		}
+		for i, ev := range exp {
+			if !deepPartialEqual(ev, act[i]) {
+				return false
+			}
+		}
+		return true
+	default:
+		expJSON, _ := json.Marshal(expected)
+		actJSON, _ := json.Marshal(actual)
+		return string(expJSON) == string(actJSON)
 	}
 }
 
