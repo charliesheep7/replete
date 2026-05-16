@@ -77,3 +77,26 @@ Do not confuse `[default: VALUE]` (a single default value → goes in `default`)
 
 ### `tokens`
 Do not include a `tokens` field. Nested tokens for subcommands are populated later by recursive traversal.
+
+## Examples
+
+**Repeatable flag** — trailing `...` means `repeatable: true` and type stays `flag`, not `option`:
+
+Input: `-v, --verbose...    Use verbose output`
+```json
+[{"aliases":["-v"],"description":"Use verbose output","name":"--verbose","repeatable":true,"type":"flag"}]
+```
+
+**Negation flag** — strip `--no-` to infer the `negates` value:
+
+Input: `--no-ignore    Show results from files that would otherwise be ignored by .gitignore`
+```json
+[{"description":"Show results from files that would otherwise be ignored by .gitignore","name":"--no-ignore","negates":"--ignore","type":"flag"}]
+```
+
+**Env var** — extract the variable name from `[env: NAME=]`, dropping the trailing `=`:
+
+Input: `-n, --no-cache    Avoid reading from or writing to the cache [env: UV_NO_CACHE=]`
+```json
+[{"aliases":["-n"],"description":"Avoid reading from or writing to the cache","env":"UV_NO_CACHE","name":"--no-cache","type":"flag"}]
+```
