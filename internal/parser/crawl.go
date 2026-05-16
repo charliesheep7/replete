@@ -1,0 +1,183 @@
+package parser
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+)
+
+// Crawler recursively parses CLI help trees using an LLM.
+type Crawler struct {
+	Client LLMClient
+	Model  string
+	Sem    chan struct{} // limits concurrent LLM calls
+
+	// OnParsing is called just before sending help text to the LLM.
+	// helpLines is the line count of the captured help text.
+	OnParsing func(command string, helpLines int)
+
+	// OnSaved is called after a successful LLM parse.
+	// resultCount is the number of tokens returned.
+	OnSaved func(command string, resultCount int)
+
+	// OnFound is called when subcommands are discovered in a parse result.
+	OnFound func(command string, subcommands []string)
+}
+
+// parseOne captures a command's help text, fires the OnParsing callback,
+// sends it to the LLM (under the semaphore), and fires OnSaved.
+// Returns the parsed tokens and the raw help text.
+func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string, error) {
+	helpText, err := GetHelp(ctx, command)
+	if err != nil {
+		return nil, "", fmt.Errorf("getting help for %q: %w", command, err)
+	}
+
+	helpLines := strings.Count(helpText, "\n")
+	if c.OnParsing != nil {
+		c.OnParsing(command, helpLines)
+	}
+
+	// Acquire semaphore for the LLM call.
+	select {
+	case c.Sem <- struct{}{}:
+	case <-ctx.Done():
+		return nil, helpText, ctx.Err()
+	}
+
+	result, err := ParseHelp(ctx, c.Client, c.Model, helpText)
+	<-c.Sem
+
+	if err != nil {
+		return nil, helpText, fmt.Errorf("parsing %q: %w", command, err)
+	}
+
+	if c.OnSaved != nil {
+		c.OnSaved(command, len(result.Tokens))
+	}
+
+	return result.Tokens, helpText, nil
+}
+
+// Crawl parses the help for command and recursively processes any subcommands
+// found in the output, up to depth levels deep. A depth of -1 means unlimited;
+// 0 means parse this level only without recursing.
+//
+// The semaphore in Crawler.Sem is shared across all goroutines spawned during
+// the entire recursive tree walk, ensuring a global cap on concurrent LLM calls.
+func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token, string, error) {
+	tokens, rawHelp, err := c.parseOne(ctx, command)
+	if err != nil {
+		return nil, rawHelp, err
+	}
+
+	if depth == 0 {
+		return tokens, rawHelp, nil
+	}
+
+	// Collect subcommands.
+	var subs []*Token
+	for i := range tokens {
+		if tokens[i].Type == "command" {
+			subs = append(subs, &tokens[i])
+		}
+	}
+	if len(subs) == 0 {
+		return tokens, rawHelp, nil
+	}
+
+	if c.OnFound != nil {
+		names := make([]string, len(subs))
+		for i, s := range subs {
+			names[i] = s.Name
+		}
+		c.OnFound(command, names)
+	}
+
+	nextDepth := depth
+	if depth > 0 {
+		nextDepth = depth - 1
+	}
+
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var warnings []string
+
+	for _, tok := range subs {
+		wg.Add(1)
+		go func(tok *Token) {
+			defer wg.Done()
+			subCmd := command + " " + tok.Name
+			subTokens, _, err := c.Crawl(ctx, subCmd, nextDepth)
+			if err != nil {
+				mu.Lock()
+				warnings = append(warnings, fmt.Sprintf("%s: %v", subCmd, err))
+				mu.Unlock()
+				return
+			}
+			tok.Tokens = subTokens
+		}(tok)
+	}
+
+	wg.Wait()
+
+	for _, w := range warnings {
+		fmt.Fprintf(os.Stderr, "  \033[31mWarning\033[0m %s\n", w)
+	}
+
+	return tokens, rawHelp, nil
+}
+
+// BuildTree builds the full token tree for a command. If command contains
+// subcommands (e.g. "llm prompt"), the intermediate levels are parsed at depth 0
+// and only the deepest level is crawled recursively. The result is the complete
+// token tree rooted at the primary command.
+func (c *Crawler) BuildTree(ctx context.Context, command string, depth int) ([]Token, error) {
+	parts := strings.Fields(command)
+
+	// Single command: full recursive crawl.
+	if len(parts) == 1 {
+		tokens, _, err := c.Crawl(ctx, command, depth)
+		return tokens, err
+	}
+
+	// Multi-part: parse each intermediate level at depth 0, then crawl the leaf.
+	levels := make([][]Token, len(parts)-1)
+	for i := 0; i < len(parts)-1; i++ {
+		cmd := strings.Join(parts[:i+1], " ")
+		tokens, _, err := c.parseOne(ctx, cmd)
+		if err != nil {
+			return nil, err
+		}
+		levels[i] = tokens
+	}
+
+	// Crawl the full command recursively.
+	leafTokens, _, err := c.Crawl(ctx, command, depth)
+	if err != nil {
+		return nil, err
+	}
+
+	// Chain from bottom up: attach each level's result to its parent.
+	currentTokens := leafTokens
+	for i := len(parts) - 1; i >= 1; i-- {
+		subName := parts[i]
+		parentTokens := levels[i-1]
+		found := false
+		for j := range parentTokens {
+			if parentTokens[j].Name == subName && parentTokens[j].Type == "command" {
+				parentTokens[j].Tokens = currentTokens
+				found = true
+				break
+			}
+		}
+		if !found {
+			return nil, fmt.Errorf("subcommand %q not found in %s help output", subName, strings.Join(parts[:i], " "))
+		}
+		currentTokens = parentTokens
+	}
+
+	return levels[0], nil
+}

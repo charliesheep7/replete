@@ -1,0 +1,266 @@
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+	"time"
+
+	anyllm "github.com/mozilla-ai/any-llm-go"
+	"github.com/mozilla-ai/any-llm-go/providers/openai"
+	"github.com/spf13/cobra"
+
+	"replete/internal/db"
+	"replete/internal/parser"
+)
+
+// version is set at build time via -ldflags="-X main.version=x.y.z".
+var version = "dev"
+
+// Global flags shared across commands that need LLM access.
+var (
+	flagModel    string
+	flagThrottle int
+	flagDepth    int
+	flagVerbose  bool
+)
+
+const (
+	cGreen  = "\033[32m"
+	cYellow = "\033[33m"
+	cBold   = "\033[1m"
+	cDim    = "\033[2m"
+	cReset  = "\033[0m"
+)
+
+// display provides thread-safe, colored progress output to stderr.
+type display struct {
+	mu sync.Mutex
+}
+
+func (d *display) parsing(command string, helpLines int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "  %sParsing%s '%s%s%s' %s(%d lines)%s\n",
+		cGreen, cReset, cBold, command, cReset, cDim, helpLines, cReset)
+}
+
+func (d *display) saved(command string, resultCount int) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "  %sSaving%s  '%s%s%s' %s(%d results)%s\n",
+		cGreen, cReset, cBold, command, cReset, cDim, resultCount, cReset)
+}
+
+func (d *display) found(command string, subcommands []string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	fmt.Fprintf(os.Stderr, "    %sFound%s %d subcommand(s): %s%s%s\n",
+		cYellow, cReset, len(subcommands), cBold, strings.Join(subcommands, cReset+", "+cBold), cReset)
+}
+
+func main() {
+	if err := newRootCmd().Execute(); err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func newRootCmd() *cobra.Command {
+	root := &cobra.Command{
+		Use:   "replete",
+		Short: "Universal CLI help and completion powered by AI",
+		Long: `replete crawls the --help trees of your CLI tools, uses an LLM to build a
+structured local database of their commands, flags, and options, and wires that
+database into your shell to provide context-aware tab completion and searchable
+help — with no LLM calls at completion time.`,
+		Version:           version,
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		CompletionOptions: cobra.CompletionOptions{DisableDefaultCmd: true},
+	}
+
+	root.SetVersionTemplate("replete {{.Version}}\n")
+
+	pf := root.PersistentFlags()
+	pf.StringVar(&flagModel, "model", "~openai/gpt-mini-latest", "LLM model to use (via OpenRouter)")
+	pf.IntVar(&flagThrottle, "throttle-limit", 5, "max parallel LLM calls")
+	pf.IntVar(&flagDepth, "depth", -1, "max subcommand depth (-1 = unlimited, 0 = top level only)")
+	pf.BoolVar(&flagVerbose, "verbose", false, "emit extra detail to stderr")
+
+	root.AddCommand(
+		newAddCmd(),
+		newCompleteCmd(),
+		newDBCmd(),
+		newListCmd(),
+		newParseCmd(),
+	)
+
+	return root
+}
+
+func newProvider() (parser.LLMClient, error) {
+	apiKey := os.Getenv("OPENROUTER_API_KEY")
+	if apiKey == "" {
+		return nil, fmt.Errorf("OPENROUTER_API_KEY not set; export it to use replete")
+	}
+	return openai.New(
+		anyllm.WithAPIKey(apiKey),
+		anyllm.WithBaseURL("https://openrouter.ai/api/v1"),
+	)
+}
+
+func newCrawler(client parser.LLMClient, d *display) *parser.Crawler {
+	c := &parser.Crawler{
+		Client: client,
+		Model:  flagModel,
+		Sem:    make(chan struct{}, flagThrottle),
+	}
+	if d != nil {
+		c.OnParsing = d.parsing
+		c.OnSaved = d.saved
+		c.OnFound = d.found
+	}
+	return c
+}
+
+func newAddCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "add <command>",
+		Short: "Parse help tree for a command, add to the database, and register completions",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newProvider()
+			if err != nil {
+				return err
+			}
+			ctx := cmd.Context()
+			primaryCmd := strings.Fields(args[0])[0]
+
+			// Header: version + model shown before any LLM calls.
+			ver := parser.GetVersion(ctx, primaryCmd)
+			verStr := ""
+			if ver != "" {
+				verStr = " v" + ver
+			}
+			fmt.Fprintf(os.Stderr, "  %sDiscovering%s help for %s%s%s%s\n",
+				cGreen, cReset, cBold, primaryCmd, cReset, verStr)
+			fmt.Fprintf(os.Stderr, "  %sUsing%s %s for parsing\n",
+				cGreen, cReset, flagModel)
+
+			// Crawl.
+			d := &display{}
+			c := newCrawler(client, d)
+			tokens, err := c.BuildTree(ctx, args[0], flagDepth)
+			if err != nil {
+				return err
+			}
+
+			// Write to DB.
+			database, err := db.Read()
+			if err != nil {
+				return err
+			}
+
+			now := time.Now().UTC()
+			if entry, ok := database.Apps[primaryCmd]; ok {
+				entry.Version = ver
+				entry.UpdatedAt = now
+				entry.Tokens = tokens
+			} else {
+				database.Apps[primaryCmd] = &db.AppEntry{
+					Version:   ver,
+					AddedAt:   now,
+					UpdatedAt: now,
+					Tokens:    tokens,
+				}
+			}
+
+			if err := db.Write(database); err != nil {
+				return err
+			}
+
+			fmt.Fprintf(os.Stderr, "  %sAdded%s %s%s%s%s → %s%s%s\n",
+				cGreen, cReset, cBold, primaryCmd, cReset, verStr, cDim, db.Path(), cReset)
+			return nil
+		},
+	}
+}
+
+func newCompleteCmd() *cobra.Command {
+	var cursorPos int
+
+	c := &cobra.Command{
+		Use:   "complete <line>",
+		Short: "Return completions for a command-line string",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			_ = cursorPos
+			return fmt.Errorf("not yet implemented")
+		},
+	}
+
+	c.Flags().IntVar(&cursorPos, "cursor-position", -1, "cursor position within the line (-1 = end of line)")
+	return c
+}
+
+func newDBCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "db",
+		Short: "Print the path to the database file",
+		Args:  cobra.NoArgs,
+		Run: func(cmd *cobra.Command, args []string) {
+			fmt.Println(db.Path())
+		},
+	}
+}
+
+func newListCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "list",
+		Short: "List all commands with help in the database",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			database, err := db.Read()
+			if err != nil {
+				return err
+			}
+			if len(database.Apps) == 0 {
+				fmt.Println("(no apps in database)")
+				return nil
+			}
+			fmt.Printf("%-16s %-12s %s\n", "APP", "VERSION", "UPDATED")
+			fmt.Printf("%-16s %-12s %s\n", "---", "-------", "-------")
+			for name, entry := range database.Apps {
+				fmt.Printf("%-16s %-12s %s\n", name, entry.Version, entry.UpdatedAt.Format("2006-01-02 15:04"))
+			}
+			return nil
+		},
+	}
+}
+
+func newParseCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "parse <command>",
+		Short: "Parse help for a command and print the result (does not store)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			client, err := newProvider()
+			if err != nil {
+				return err
+			}
+			c := newCrawler(client, nil)
+
+			tokens, _, err := c.Crawl(cmd.Context(), args[0], 0)
+			if err != nil {
+				return err
+			}
+
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(tokens)
+		},
+	}
+}

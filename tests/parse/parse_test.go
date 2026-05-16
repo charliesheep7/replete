@@ -17,6 +17,7 @@ import (
 	"github.com/mozilla-ai/any-llm-go/providers/openai"
 	"gopkg.in/yaml.v3"
 
+	"replete/internal/parser"
 	"replete/internal/testrecord"
 )
 
@@ -105,11 +106,7 @@ func TestParse(t *testing.T) {
 		t.Fatalf("creating provider: %v", err)
 	}
 
-	promptBytes, err := os.ReadFile("../../src/parser/system_prompt.md")
-	if err != nil {
-		t.Fatalf("reading system prompt: %v", err)
-	}
-	systemPrompt := string(promptBytes)
+	systemPrompt := parser.SystemPrompt
 
 	// YAML-indexed unit tests.
 	for _, yamlFile := range []string{"flags.yaml", "options.yaml", "arguments.yaml", "commands.yaml"} {
