@@ -12,6 +12,7 @@ import (
 	"github.com/mozilla-ai/any-llm-go/providers/openai"
 	"github.com/spf13/cobra"
 
+	"replete/internal/complete"
 	"replete/internal/db"
 	"replete/internal/parser"
 )
@@ -197,8 +198,19 @@ func newCompleteCmd() *cobra.Command {
 		Short: "Return completions for a command-line string",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			_ = cursorPos
-			return fmt.Errorf("not yet implemented")
+			database, err := db.Read()
+			if err != nil {
+				return err
+			}
+
+			tokens := complete.Complete(args[0], cursorPos, database)
+			if tokens == nil {
+				os.Exit(1)
+			}
+
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			return enc.Encode(tokens)
 		},
 	}
 
