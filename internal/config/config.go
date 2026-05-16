@@ -1,0 +1,77 @@
+package config
+
+import (
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+//go:embed config.default.json
+var defaultConfigJSON []byte
+
+// Config holds user-configurable settings.
+type Config struct {
+	Hotkey string `json:"hotkey"`
+}
+
+// Path returns the XDG-compliant path to the user's config file.
+func Path() string {
+	configDir := os.Getenv("XDG_CONFIG_HOME")
+	if configDir == "" {
+		home, _ := os.UserHomeDir()
+		configDir = filepath.Join(home, ".config")
+	}
+	return filepath.Join(configDir, "replete", "config.json")
+}
+
+// Read loads the user config from disk. If the file does not exist, returns
+// the built-in defaults.
+func Read() (*Config, error) {
+	data, err := os.ReadFile(Path())
+	if errors.Is(err, os.ErrNotExist) {
+		return Default(), nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var cfg Config
+	if err := json.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("parsing %s: %w", Path(), err)
+	}
+	return &cfg, nil
+}
+
+// Default returns the built-in default config.
+func Default() *Config {
+	var cfg Config
+	_ = json.Unmarshal(defaultConfigJSON, &cfg)
+	return &cfg
+}
+
+// Ensure copies the default config to the XDG location if it doesn't already
+// exist, then reads and returns the config. Status messages go to stderr.
+func Ensure() (*Config, error) {
+	path := Path()
+	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+			return nil, err
+		}
+		if err := os.WriteFile(path, defaultConfigJSON, 0644); err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(os.Stderr, "  Created %s\n", path)
+	}
+	return Read()
+}
+
+// Hotkey returns the effective hotkey, checking the REPLETE_HOTKEY env var
+// first, then falling back to the config file value.
+func Hotkey(cfg *Config) string {
+	if key := os.Getenv("REPLETE_HOTKEY"); key != "" {
+		return key
+	}
+	return cfg.Hotkey
+}

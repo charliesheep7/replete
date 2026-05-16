@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -13,8 +14,10 @@ import (
 	"github.com/spf13/cobra"
 
 	"replete/internal/complete"
+	"replete/internal/config"
 	"replete/internal/db"
 	"replete/internal/parser"
+	"replete/internal/shell"
 )
 
 // version is set at build time via -ldflags="-X main.version=x.y.z".
@@ -95,6 +98,7 @@ help — with no LLM calls at completion time.`,
 		newAddCmd(),
 		newCompleteCmd(),
 		newDBCmd(),
+		newInitCmd(),
 		newListCmd(),
 		newParseCmd(),
 	)
@@ -140,7 +144,6 @@ func newAddCmd() *cobra.Command {
 			ctx := cmd.Context()
 			primaryCmd := strings.Fields(args[0])[0]
 
-			// Header: version + model shown before any LLM calls.
 			ver := parser.GetVersion(ctx, primaryCmd)
 			verStr := ""
 			if ver != "" {
@@ -151,7 +154,6 @@ func newAddCmd() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "  %sUsing%s %s for parsing\n",
 				cGreen, cReset, flagModel)
 
-			// Crawl.
 			d := &display{}
 			c := newCrawler(client, d)
 			tokens, err := c.BuildTree(ctx, args[0], flagDepth)
@@ -159,7 +161,6 @@ func newAddCmd() *cobra.Command {
 				return err
 			}
 
-			// Write to DB.
 			database, err := db.Read()
 			if err != nil {
 				return err
@@ -191,7 +192,10 @@ func newAddCmd() *cobra.Command {
 }
 
 func newCompleteCmd() *cobra.Command {
-	var cursorPos int
+	var (
+		cursorPos int
+		raw       bool
+	)
 
 	c := &cobra.Command{
 		Use:   "complete <line>",
@@ -208,13 +212,19 @@ func newCompleteCmd() *cobra.Command {
 				os.Exit(1)
 			}
 
-			enc := json.NewEncoder(os.Stdout)
-			enc.SetIndent("", "  ")
-			return enc.Encode(tokens)
+			if raw {
+				complete.WriteRaw(os.Stdout, tokens)
+			} else {
+				enc := json.NewEncoder(os.Stdout)
+				enc.SetIndent("", "  ")
+				return enc.Encode(tokens)
+			}
+			return nil
 		},
 	}
 
 	c.Flags().IntVar(&cursorPos, "cursor-position", -1, "cursor position within the line (-1 = end of line)")
+	c.Flags().BoolVar(&raw, "raw", false, "output tab-separated text for fzf instead of JSON")
 	return c
 }
 
@@ -227,6 +237,115 @@ func newDBCmd() *cobra.Command {
 			fmt.Println(db.Path())
 		},
 	}
+}
+
+func newInitCmd() *cobra.Command {
+	var shellFlag string
+
+	c := &cobra.Command{
+		Use:   "init",
+		Short: "Output shell integration script (add to your shell rc file)",
+		Long: `Output a shell integration script that binds replete's interactive help picker
+to a hotkey. Auto-detects your shell from $SHELL, or use --zsh/--bash/--fish
+to override.
+
+  # Add to your .zshrc:
+  eval "$(replete init)"
+
+The hotkey defaults to alt-h and can be changed via the REPLETE_HOTKEY
+environment variable or in ~/.config/replete/config.json.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			// Ensure config exists (copies default if needed; messages to stderr).
+			cfg, err := config.Ensure()
+			if err != nil {
+				return err
+			}
+			hotkey := config.Hotkey(cfg)
+
+			// Detect shell.
+			s := shellFlag
+			if s == "" {
+				s = filepath.Base(os.Getenv("SHELL"))
+			}
+
+			switch s {
+			case "zsh":
+				return shell.WriteZsh(os.Stdout, hotkey)
+			case "bash":
+				return fmt.Errorf("bash integration is not yet implemented")
+			case "fish":
+				return fmt.Errorf("fish integration is not yet implemented")
+			default:
+				return fmt.Errorf("unsupported shell %q; use --zsh, --bash, or --fish", s)
+			}
+		},
+	}
+
+	c.Flags().StringVar(&shellFlag, "zsh", "", "")
+	c.Flags().StringVar(&shellFlag, "bash", "", "")
+	c.Flags().StringVar(&shellFlag, "fish", "", "")
+	// Hide the dummy string flags — they're just for detection.
+	// Instead, use bool flags:
+	c.Flags().Lookup("zsh").Hidden = true
+	c.Flags().Lookup("bash").Hidden = true
+	c.Flags().Lookup("fish").Hidden = true
+
+	// Replace with proper bool flags.
+	c = &cobra.Command{
+		Use:   "init",
+		Short: "Output shell integration script (add to your shell rc file)",
+		Long: `Output a shell integration script that binds replete's interactive help picker
+to a hotkey. Auto-detects your shell from $SHELL, or use --zsh/--bash/--fish
+to override.
+
+  # Add to your .zshrc:
+  eval "$(replete init)"
+
+The hotkey defaults to alt-h and can be changed via the REPLETE_HOTKEY
+environment variable or in ~/.config/replete/config.json.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			cfg, err := config.Ensure()
+			if err != nil {
+				return err
+			}
+			hotkey := config.Hotkey(cfg)
+
+			// Determine shell from flags or auto-detect.
+			s := detectShell(cmd)
+
+			switch s {
+			case "zsh":
+				return shell.WriteZsh(os.Stdout, hotkey)
+			case "bash":
+				return fmt.Errorf("bash integration is not yet implemented")
+			case "fish":
+				return fmt.Errorf("fish integration is not yet implemented")
+			default:
+				return fmt.Errorf("unsupported shell %q; use --zsh, --bash, or --fish", s)
+			}
+		},
+	}
+
+	c.Flags().Bool("zsh", false, "emit zsh integration script")
+	c.Flags().Bool("bash", false, "emit bash integration script")
+	c.Flags().Bool("fish", false, "emit fish integration script")
+
+	return c
+}
+
+func detectShell(cmd *cobra.Command) string {
+	if v, _ := cmd.Flags().GetBool("zsh"); v {
+		return "zsh"
+	}
+	if v, _ := cmd.Flags().GetBool("bash"); v {
+		return "bash"
+	}
+	if v, _ := cmd.Flags().GetBool("fish"); v {
+		return "fish"
+	}
+	return filepath.Base(os.Getenv("SHELL"))
 }
 
 func newListCmd() *cobra.Command {
