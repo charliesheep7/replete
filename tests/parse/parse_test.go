@@ -5,14 +5,19 @@ package parse_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	anyllm "github.com/mozilla-ai/any-llm-go"
 	"github.com/mozilla-ai/any-llm-go/providers/openai"
 	"gopkg.in/yaml.v3"
+
+	"replete/internal/testrecord"
 )
 
 const (
@@ -29,6 +34,61 @@ type completer interface {
 type yamlCase struct {
 	Input    string `yaml:"input"`
 	Comments string `yaml:"comments"`
+}
+
+// caseResult carries per-test data back from runCase to the result collector.
+type caseResult struct {
+	failure   string
+	tokensIn  int
+	tokensOut int
+}
+
+// package-level result collection, written by TestMain after all tests finish.
+var (
+	results     []testrecord.TestResult
+	resultsMu   sync.Mutex
+	modelActual string
+	modelOnce   sync.Once
+)
+
+func TestMain(m *testing.M) {
+	start := time.Now()
+	code := m.Run()
+
+	// Nothing ran (e.g. API key not set → all tests skipped): don't write a record.
+	if len(results) == 0 {
+		os.Exit(code)
+	}
+
+	passed, failed := 0, 0
+	for _, r := range results {
+		if r.Passed {
+			passed++
+		} else {
+			failed++
+		}
+	}
+
+	commit, dirty := testrecord.GitInfo()
+
+	run := testrecord.Run{
+		Timestamp:   start.UTC(),
+		Suite:       "parse",
+		Model:       model,
+		ModelActual: modelActual,
+		Commit:      commit,
+		Dirty:       dirty,
+		DurationMs:  time.Since(start).Milliseconds(),
+		Passed:      passed,
+		Failed:      failed,
+		Tests:       results,
+	}
+
+	if err := testrecord.Append("../../tests/results.jsonl", run); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not write test results: %v\n", err)
+	}
+
+	os.Exit(code)
 }
 
 func TestParse(t *testing.T) {
@@ -64,7 +124,21 @@ func TestParse(t *testing.T) {
 		for name, tc := range cases {
 			t.Run(name, func(t *testing.T) {
 				t.Parallel()
-				runCase(t, provider, systemPrompt, tc.Input, name+".json")
+				start := time.Now()
+				var res caseResult
+				defer func() {
+					resultsMu.Lock()
+					results = append(results, testrecord.TestResult{
+						Name:       name,
+						Passed:     !t.Failed(),
+						Failure:    res.failure,
+						DurationMs: time.Since(start).Milliseconds(),
+						TokensIn:   res.tokensIn,
+						TokensOut:  res.tokensOut,
+					})
+					resultsMu.Unlock()
+				}()
+				runCase(t, provider, systemPrompt, tc.Input, name+".json", &res)
 			})
 		}
 	}
@@ -75,17 +149,34 @@ func TestParse(t *testing.T) {
 		stem := strings.TrimSuffix(filepath.Base(tf), ".txt")
 		t.Run("large/"+stem, func(t *testing.T) {
 			t.Parallel()
+			start := time.Now()
+			var res caseResult
+			defer func() {
+				resultsMu.Lock()
+				results = append(results, testrecord.TestResult{
+					Name:       "large/" + stem,
+					Passed:     !t.Failed(),
+					Failure:    res.failure,
+					DurationMs: time.Since(start).Milliseconds(),
+					TokensIn:   res.tokensIn,
+					TokensOut:  res.tokensOut,
+				})
+				resultsMu.Unlock()
+			}()
 			input, err := os.ReadFile(tf)
 			if err != nil {
-				t.Fatalf("reading %s: %v", tf, err)
+				res.failure = fmt.Sprintf("reading %s: %v", tf, err)
+				t.Fatal(res.failure)
+				return
 			}
-			runCase(t, provider, systemPrompt, string(input), "large-inputs/"+stem+".json")
+			runCase(t, provider, systemPrompt, string(input), "large-inputs/"+stem+".json", &res)
 		})
 	}
 }
 
 // runCase calls the LLM and asserts the response against the expected result file.
-func runCase(t *testing.T, c completer, systemPrompt, input, resultFile string) {
+// It writes into res before any t.Fatal call so the caller's defer can capture it.
+func runCase(t *testing.T, c completer, systemPrompt, input, resultFile string, res *caseResult) {
 	t.Helper()
 
 	resp, err := c.Completion(context.Background(), anyllm.CompletionParams{
@@ -96,36 +187,60 @@ func runCase(t *testing.T, c completer, systemPrompt, input, resultFile string) 
 		},
 	})
 	if err != nil {
-		t.Fatalf("LLM call: %v", err)
+		res.failure = fmt.Sprintf("LLM call: %v", err)
+		t.Fatal(res.failure)
+		return
+	}
+
+	modelOnce.Do(func() { modelActual = resp.Model })
+
+	if resp.Usage != nil {
+		res.tokensIn = resp.Usage.PromptTokens
+		res.tokensOut = resp.Usage.CompletionTokens
 	}
 
 	content, ok := resp.Choices[0].Message.Content.(string)
 	if !ok {
-		t.Fatalf("unexpected content type in LLM response: %T", resp.Choices[0].Message.Content)
+		res.failure = fmt.Sprintf("unexpected content type: %T", resp.Choices[0].Message.Content)
+		t.Fatal(res.failure)
+		return
 	}
+
 	raw := extractJSON(content)
 
 	var actual []map[string]any
 	if err := json.Unmarshal([]byte(raw), &actual); err != nil {
-		t.Fatalf("LLM output is not valid JSON:\n%s\nerror: %v", raw, err)
+		res.failure = fmt.Sprintf("LLM output is not valid JSON: %v\n%s", err, raw)
+		t.Fatal(res.failure)
+		return
 	}
 
 	expBytes, err := os.ReadFile(resultFile)
 	if err != nil {
-		t.Fatalf("reading result file %s: %v", resultFile, err)
+		res.failure = fmt.Sprintf("reading result file %s: %v", resultFile, err)
+		t.Fatal(res.failure)
+		return
 	}
 	var expected []map[string]any
 	if err := json.Unmarshal(expBytes, &expected); err != nil {
-		t.Fatalf("parsing result file %s: %v", resultFile, err)
+		res.failure = fmt.Sprintf("parsing result file %s: %v", resultFile, err)
+		t.Fatal(res.failure)
+		return
 	}
 
-	assertPartialMatch(t, expected, actual)
+	failures := collectFailures(expected, actual)
+	for _, f := range failures {
+		t.Error(f)
+	}
+	if len(failures) > 0 {
+		res.failure = failures[0]
+	}
 }
 
-// assertPartialMatch verifies every token in expected appears in actual with matching fields.
-// Tokens in actual beyond those in expected are ignored (partial match convention).
-func assertPartialMatch(t *testing.T, expected, actual []map[string]any) {
-	t.Helper()
+// collectFailures returns a list of assertion failure messages by checking that
+// every token in expected appears in actual with matching fields.
+func collectFailures(expected, actual []map[string]any) []string {
+	var failures []string
 	for _, expToken := range expected {
 		name, _ := expToken["name"].(string)
 		var found map[string]any
@@ -136,35 +251,36 @@ func assertPartialMatch(t *testing.T, expected, actual []map[string]any) {
 			}
 		}
 		if found == nil {
-			t.Errorf("token %q not found in output", name)
+			failures = append(failures, fmt.Sprintf("token %q not found in output", name))
 			continue
 		}
-		assertFields(t, name, expToken, found)
+		failures = append(failures, collectFieldFailures(name, expToken, found)...)
 	}
+	return failures
 }
 
-// assertFields checks every key in exp matches the corresponding value in act.
-// Object values are partial-matched recursively; scalar arrays are exact.
-func assertFields(t *testing.T, tokenName string, exp, act map[string]any) {
-	t.Helper()
+// collectFieldFailures checks every key in exp against act, recursively and partially.
+func collectFieldFailures(tokenName string, exp, act map[string]any) []string {
+	var failures []string
 	for key, expVal := range exp {
 		actVal, ok := act[key]
 		if !ok {
-			t.Errorf("token %q: field %q missing", tokenName, key)
+			failures = append(failures, fmt.Sprintf("token %q: field %q missing", tokenName, key))
 			continue
 		}
 		if !deepPartialEqual(expVal, actVal) {
 			expJSON, _ := json.Marshal(expVal)
 			actJSON, _ := json.Marshal(actVal)
-			t.Errorf("token %q: field %q\n  want: %s\n   got: %s", tokenName, key, expJSON, actJSON)
+			failures = append(failures, fmt.Sprintf("token %q: field %q\n  want: %s\n   got: %s", tokenName, key, expJSON, actJSON))
 		}
 	}
+	return failures
 }
 
 // deepPartialEqual reports whether actual satisfies all assertions in expected.
-//   - object (map): every key in expected must be present and recursively match in actual;
+//   - object: every key in expected must be present and recursively match in actual;
 //     extra keys in actual are ignored.
-//   - array: lengths must be equal; object elements are partial-matched by position,
+//   - array: lengths must match; object elements are partial-matched by position,
 //     scalar elements are compared exactly.
 //   - scalar: exact equality via JSON serialisation.
 func deepPartialEqual(expected, actual any) bool {
