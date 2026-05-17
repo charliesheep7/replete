@@ -10,9 +10,9 @@ Return only a JSON array — no prose, no markdown code fences. Alphabetically s
 
 | Type | When to use |
 |------|-------------|
+| `command` | A subcommand name: `clone`, `install`, `container` |
 | `flag` | A boolean switch that takes no value: `--verbose`, `-v`, `--no-pager` |
 | `option` | A flag that takes one or more values: `--output FILE`, `--scheme=SCHEME` |
-| `command` | A subcommand name: `clone`, `install`, `container` |
 | `argument` | A standalone positional argument: `<branch>`, `[directory]`, `[FILE]...` |
 
 ## Fields
@@ -26,6 +26,8 @@ The canonical name exactly as typed on the command line.
 
 ### `aliases`
 Other names for the same token, as an array. Typically the short form(s) of a flag or option (e.g. `["-v"]`).
+
+For subcommands: when the help text explicitly marks a command as an alias of another (e.g. "Alias for remove", "Alias: pi uninstall"), record the alias name in the primary command's `aliases` field instead of emitting a separate `command` token. An alias subcommand must never appear as its own `command` token — it is just an alternative name for the primary command.
 
 ### `description`
 The description text for the token, trimmed of leading and trailing whitespace.
@@ -99,4 +101,17 @@ Input: `--no-ignore    Show results from files that would otherwise be ignored b
 Input: `-n, --no-cache    Avoid reading from or writing to the cache [env: UV_NO_CACHE=]`
 ```json
 [{"aliases":["-n"],"description":"Avoid reading from or writing to the cache","env":"UV_NO_CACHE","name":"--no-cache","type":"flag"}]
+```
+
+**Subcommand with alias** — "Alias for" means `uninstall` is not a separate command; put it in `aliases`:
+
+Input:
+```
+Commands:
+  install <source>     Install a package and add to settings
+  remove <source>      Remove a package and its source from settings
+  uninstall <source>   Alias for remove
+```
+```json
+[{"arguments":[{"name":"source","required":true}],"description":"Install a package and add to settings","name":"install","type":"command"},{"aliases":["uninstall"],"arguments":[{"name":"source","required":true}],"description":"Remove a package and its source from settings","name":"remove","type":"command"}]
 ```

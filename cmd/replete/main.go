@@ -91,7 +91,7 @@ help — with no LLM calls at completion time.`,
 	pf := root.PersistentFlags()
 	pf.StringVar(&flagModel, "model", "~openai/gpt-mini-latest", "LLM model to use (via OpenRouter)")
 	pf.IntVar(&flagThrottle, "throttle-limit", 5, "max parallel LLM calls")
-	pf.IntVar(&flagDepth, "depth", -1, "max subcommand depth (-1 = unlimited, 0 = top level only)")
+	pf.IntVar(&flagDepth, "depth", 5, "max subcommand depth (-1 = unlimited, 0 = top level only)")
 	pf.BoolVar(&flagVerbose, "verbose", false, "emit extra detail to stderr")
 
 	root.AddCommand(
@@ -186,6 +186,15 @@ func newAddCmd() *cobra.Command {
 
 			fmt.Fprintf(os.Stderr, "  %sAdded%s %s%s%s%s → %s%s%s\n",
 				cGreen, cReset, cBold, primaryCmd, cReset, verStr, cDim, db.Path(), cReset)
+
+			counts := parser.CountByType(tokens)
+			fmt.Fprintf(os.Stderr, "  %sStats%s  %d commands, %d flags, %d options, %d arguments\n",
+				cGreen, cReset, counts.Command, counts.Flag, counts.Option, counts.Argument)
+
+			if m := c.ResolvedModel(); m != "" {
+				fmt.Fprintf(os.Stderr, "  %sModel%s %s\n", cGreen, cReset, m)
+			}
+
 			return nil
 		},
 	}
@@ -213,7 +222,11 @@ func newCompleteCmd() *cobra.Command {
 			}
 
 			if raw {
-				complete.WriteRaw(os.Stdout, tokens)
+				cfg, err := config.Read()
+				if err != nil {
+					return err
+				}
+				complete.WriteRaw(os.Stdout, tokens, config.FzfSeparator(cfg))
 			} else {
 				enc := json.NewEncoder(os.Stdout)
 				enc.SetIndent("", "  ")
@@ -271,7 +284,7 @@ environment variable or in ~/.config/replete/config.json.`,
 
 			switch s {
 			case "zsh":
-				return shell.WriteZsh(os.Stdout, hotkey)
+				return shell.WriteZsh(os.Stdout, hotkey, config.FzfSeparator(cfg))
 			case "bash":
 				return fmt.Errorf("bash integration is not yet implemented")
 			case "fish":
@@ -317,7 +330,7 @@ environment variable or in ~/.config/replete/config.json.`,
 
 			switch s {
 			case "zsh":
-				return shell.WriteZsh(os.Stdout, hotkey)
+				return shell.WriteZsh(os.Stdout, hotkey, config.FzfSeparator(cfg))
 			case "bash":
 				return fmt.Errorf("bash integration is not yet implemented")
 			case "fish":

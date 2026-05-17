@@ -1,3 +1,4 @@
 {
-  "hotkey": "alt-h"
+  "hotkey": "alt-h",
+  "fzf_separator": "  : "
 }

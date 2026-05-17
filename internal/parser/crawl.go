@@ -14,6 +14,12 @@ type Crawler struct {
 	Model  string
 	Sem    chan struct{} // limits concurrent LLM calls
 
+	// ResolvedModel is the actual model name returned by the API on the
+	// first successful parse. It is set once and safe to read after
+	// BuildTree/Crawl returns.
+	resolvedModel string
+	resolvedOnce sync.Once
+
 	// OnParsing is called just before sending help text to the LLM.
 	// helpLines is the line count of the captured help text.
 	OnParsing func(command string, helpLines int)
@@ -24,6 +30,11 @@ type Crawler struct {
 
 	// OnFound is called when subcommands are discovered in a parse result.
 	OnFound func(command string, subcommands []string)
+}
+
+// ResolvedModel returns the actual model name from the API, or "" if not yet set.
+func (c *Crawler) ResolvedModel() string {
+	return c.resolvedModel
 }
 
 // parseOne captures a command's help text, fires the OnParsing callback,
@@ -52,6 +63,10 @@ func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string
 
 	if err != nil {
 		return nil, helpText, fmt.Errorf("parsing %q: %w", command, err)
+	}
+
+	if result.Model != "" {
+		c.resolvedOnce.Do(func() { c.resolvedModel = result.Model })
 	}
 
 	if c.OnSaved != nil {

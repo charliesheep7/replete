@@ -23,3 +23,36 @@ type Argument struct {
 	Separator string   `json:"separator,omitempty"`
 	Values    []string `json:"values,omitempty"`
 }
+
+// TokenCounts holds recursive counts of tokens by type.
+type TokenCounts struct {
+	Command  int
+	Flag     int
+	Option   int
+	Argument int
+}
+
+// CountByType recursively counts tokens in the tree by their type.
+func CountByType(tokens []Token) TokenCounts {
+	var counts TokenCounts
+	for i := range tokens {
+		switch tokens[i].Type {
+		case "command":
+			counts.Command++
+		case "flag":
+			counts.Flag++
+		case "option":
+			counts.Option++
+		case "argument":
+			counts.Argument++
+		}
+		if len(tokens[i].Tokens) > 0 {
+			sub := CountByType(tokens[i].Tokens)
+			counts.Command += sub.Command
+			counts.Flag += sub.Flag
+			counts.Option += sub.Option
+			counts.Argument += sub.Argument
+		}
+	}
+	return counts
+}

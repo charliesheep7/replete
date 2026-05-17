@@ -20,12 +20,12 @@ _replete_widget() {
 
   local selected
   selected=$(printf '%s\n' "$output" | \
-    fzf --ansi --reverse --delimiter=$'\t' \
+    fzf --ansi --reverse \
         --header="$BUFFER" --header-first --info=inline-right)
   [[ -z "$selected" ]] && return 0
 
-  # Extract token name (first tab-separated field).
-  local name="${selected%%	*}"
+  # Extract token name (everything before the separator).
+  local name="${selected%%{{.Separator}}*}"
 
   # Insert the selection, replacing any partial token.
   if [[ "$BUFFER" == *" " ]]; then
@@ -47,14 +47,15 @@ bindkey '{{.Hotkey}}' _replete_widget
 `
 
 type zshParams struct {
-	Hotkey string
+	Hotkey    string
+	Separator string
 }
 
 // WriteZsh writes the zsh integration script to w with the given hotkey
 // translated to zsh bindkey syntax.
-func WriteZsh(w io.Writer, hotkey string) error {
+func WriteZsh(w io.Writer, hotkey, separator string) error {
 	t := template.Must(template.New("zsh").Parse(zshScript))
-	return t.Execute(w, zshParams{Hotkey: TranslateHotkeyZsh(hotkey)})
+	return t.Execute(w, zshParams{Hotkey: TranslateHotkeyZsh(hotkey), Separator: separator})
 }
 
 // TranslateHotkeyZsh converts a generic hotkey name like "alt-h" to the

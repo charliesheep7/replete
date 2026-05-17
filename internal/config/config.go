@@ -14,7 +14,8 @@ var defaultConfigJSON []byte
 
 // Config holds user-configurable settings.
 type Config struct {
-	Hotkey string `json:"hotkey"`
+	Hotkey       string `json:"hotkey"`
+	FzfSeparator string `json:"fzf_separator"`
 }
 
 // Path returns the XDG-compliant path to the user's config file.
@@ -74,4 +75,13 @@ func Hotkey(cfg *Config) string {
 		return key
 	}
 	return cfg.Hotkey
+}
+
+// FzfSeparator returns the separator string used between the token name and
+// description in fzf output, falling back to "  : " if not set.
+func FzfSeparator(cfg *Config) string {
+	if cfg.FzfSeparator == "" {
+		return "  : "
+	}
+	return cfg.FzfSeparator
 }
