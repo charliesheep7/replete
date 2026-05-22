@@ -89,10 +89,22 @@ help — with no LLM calls at completion time.`,
 	root.SetVersionTemplate("replete {{.Version}}\n")
 
 	pf := root.PersistentFlags()
-	pf.StringVar(&flagModel, "model", "~openai/gpt-mini-latest", "LLM model to use (via OpenRouter)")
+	pf.StringVar(&flagModel, "model", "", "LLM model to use (via OpenRouter); defaults to the config file value")
 	pf.IntVar(&flagThrottle, "throttle-limit", 5, "max parallel LLM calls")
 	pf.IntVar(&flagDepth, "depth", 5, "max subcommand depth (-1 = unlimited, 0 = top level only)")
 	pf.BoolVar(&flagVerbose, "verbose", false, "emit extra detail to stderr")
+
+	// When --model isn't given explicitly, fall back to the config file value.
+	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		if !pf.Changed("model") {
+			cfg, err := config.Read()
+			if err != nil {
+				return err
+			}
+			flagModel = config.Model(cfg)
+		}
+		return nil
+	}
 
 	root.AddCommand(
 		newAddCmd(),

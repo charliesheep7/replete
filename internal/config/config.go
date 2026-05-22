@@ -15,6 +15,7 @@ var defaultConfigJSON []byte
 // Config holds user-configurable settings.
 type Config struct {
 	Hotkey       string   `json:"hotkey"`
+	Model        string   `json:"model"`
 	FzfSeparator string   `json:"fzf_separator"`
 	FzfOptions   []string `json:"fzf_options"`
 	BatOptions   []string `json:"bat_options"`
@@ -77,6 +78,15 @@ func Hotkey(cfg *Config) string {
 		return key
 	}
 	return cfg.Hotkey
+}
+
+// Model returns the LLM model used for help parsing, falling back to the
+// built-in default if the config omits it.
+func Model(cfg *Config) string {
+	if cfg.Model == "" {
+		return Default().Model
+	}
+	return cfg.Model
 }
 
 // FzfSeparator returns the separator string used between the token name and

@@ -1,5 +1,6 @@
 {
   "hotkey": "alt-h",
+  "model": "~openai/gpt-mini-latest",
   "fzf_separator": "  ",
   "fzf_options": [
     "--reverse",
