@@ -68,16 +68,16 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 	// space.
 	prefix := base
 	for {
-		key, name, ok := pickOne(candidates, prefix, opts)
+		key, canonName, ok := pickOne(candidates, prefix, opts)
 		if !ok {
 			return "", nil // cancelled
 		}
 
-		tok := tokenByName(candidates, name)
+		tok := tokenByName(candidates, canonName)
 
 		// Tab on a subcommand drills one level deeper into its help.
 		if key == "tab" && tok != nil && tok.Type == "command" {
-			drilled := prefix + name + " "
+			drilled := prefix + canonName + " "
 			next := Complete(drilled, -1, database)
 			if next != nil {
 				prefix = drilled
@@ -88,8 +88,15 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 			return drilled + tail, nil
 		}
 
+		// For flags and options, prefer the first (shortest) alias so that
+		// e.g. selecting "--allow-insecure-host" inserts "-i" instead.
+		insertName := canonName
+		if tok != nil && tok.Type != "command" && len(tok.Aliases) > 0 {
+			insertName = tok.Aliases[0]
+		}
+
 		// Enter, or Tab on a flag/option/argument: accept and finish.
-		return prefix + name + " " + tail, nil
+		return prefix + insertName + " " + tail, nil
 	}
 }
 
@@ -100,9 +107,14 @@ func pickOne(tokens []parser.Token, prefix string, opts PickOptions) (key, name 
 	var list bytes.Buffer
 	WriteRaw(&list, tokens, opts.Separator)
 
-	// --ansi (for bat colors), --expect (the key protocol) and --prompt are
-	// required by the picker; user-tunable extras follow.
-	args := []string{"--ansi", "--expect=tab,enter", "--prompt", prefix + "> "}
+	// --ansi (for bat colors), --expect (the key protocol), --delimiter/--with-nth
+	// (to hide the canonical name in field 1 while keeping it in the output for
+	// extraction), and --prompt are required by the picker; user-tunable extras follow.
+	args := []string{
+		"--ansi", "--expect=tab,enter",
+		"--delimiter=\t", "--with-nth=1",
+		"--prompt", prefix + "> ",
+	}
 	args = append(args, opts.FzfOptions...)
 
 	cmd := exec.Command("fzf", args...)
@@ -122,9 +134,11 @@ func pickOne(tokens []parser.Token, prefix string, opts PickOptions) (key, name 
 	}
 	key = strings.TrimSpace(lines[0])
 
+	// The canonical name is the hidden last field (after the tab); fzf returns
+	// the full original line even though --with-nth=1 hides it from display.
 	name = lines[1]
-	if i := strings.Index(name, opts.Separator); i >= 0 {
-		name = name[:i]
+	if i := strings.LastIndex(name, "\t"); i >= 0 {
+		name = name[i+1:]
 	}
 	name = strings.TrimSpace(name)
 	if name == "" {

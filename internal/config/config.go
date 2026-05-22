@@ -14,11 +14,13 @@ var defaultConfigJSON []byte
 
 // Config holds user-configurable settings.
 type Config struct {
-	Hotkey       string   `json:"hotkey"`
-	Model        string   `json:"model"`
-	FzfSeparator string   `json:"fzf_separator"`
-	FzfOptions   []string `json:"fzf_options"`
-	BatOptions   []string `json:"bat_options"`
+	Hotkey        string   `json:"hotkey"`
+	Model         string   `json:"model"`
+	ThrottleLimit int      `json:"throttle_limit,omitempty"`
+	Depth         *int     `json:"depth,omitempty"`
+	FzfSeparator  string   `json:"fzf_separator"`
+	FzfOptions    []string `json:"fzf_options"`
+	BatOptions    []string `json:"bat_options"`
 }
 
 // Path returns the XDG-compliant path to the user's config file.
@@ -114,4 +116,23 @@ func BatOptions(cfg *Config) []string {
 		return Default().BatOptions
 	}
 	return cfg.BatOptions
+}
+
+// ThrottleLimit returns the max number of parallel LLM calls, falling back to
+// the built-in default if the config omits it (0 is not a valid value).
+func ThrottleLimit(cfg *Config) int {
+	if cfg.ThrottleLimit == 0 {
+		return Default().ThrottleLimit
+	}
+	return cfg.ThrottleLimit
+}
+
+// Depth returns the default subcommand crawl depth, falling back to the
+// built-in default if the config omits it. -1 means unlimited, 0 means
+// top-level only — both are valid, so nil signals "not set".
+func Depth(cfg *Config) int {
+	if cfg.Depth == nil {
+		return *Default().Depth
+	}
+	return *cfg.Depth
 }

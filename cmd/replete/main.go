@@ -94,14 +94,20 @@ help — with no LLM calls at completion time.`,
 	pf.IntVar(&flagDepth, "depth", 5, "max subcommand depth (-1 = unlimited, 0 = top level only)")
 	pf.BoolVar(&flagVerbose, "verbose", false, "emit extra detail to stderr")
 
-	// When --model isn't given explicitly, fall back to the config file value.
+	// When flags aren't given explicitly, fall back to config file values.
 	root.PersistentPreRunE = func(cmd *cobra.Command, args []string) error {
+		cfg, err := config.Read()
+		if err != nil {
+			return err
+		}
 		if !pf.Changed("model") {
-			cfg, err := config.Read()
-			if err != nil {
-				return err
-			}
 			flagModel = config.Model(cfg)
+		}
+		if !pf.Changed("throttle-limit") {
+			flagThrottle = config.ThrottleLimit(cfg)
+		}
+		if !pf.Changed("depth") {
+			flagDepth = config.Depth(cfg)
 		}
 		return nil
 	}
