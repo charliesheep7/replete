@@ -92,7 +92,7 @@ func pickOne(tokens []parser.Token, prefix, separator string) (key, name string,
 		"--header-first", "--info=inline-right",
 		"--expect=tab,enter",
 	)
-	cmd.Stdin = &list
+	cmd.Stdin = bytes.NewReader(colorize(list.Bytes()))
 	cmd.Stderr = os.Stderr // fzf renders its UI here
 
 	out, err := cmd.Output()
@@ -117,6 +117,24 @@ func pickOne(tokens []parser.Token, prefix, separator string) (key, name string,
 		return "", "", false
 	}
 	return key, name, true
+}
+
+// colorize syntax-highlights the fzf list by piping it through bat. fzf is run
+// with --ansi, so the resulting escape codes render as colors and are stripped
+// back out of the selection it reports. If bat is missing or fails, the input
+// is returned unchanged so the picker still works (just uncolored).
+//
+// --wrap=never is essential: bat otherwise wraps long descriptions onto extra
+// lines, which fzf would then present as separate, bogus entries.
+func colorize(list []byte) []byte {
+	cmd := exec.Command("bat", "-l", "help",
+		"--color=always", "--paging=never", "--style=plain", "--wrap=never")
+	cmd.Stdin = bytes.NewReader(list)
+	out, err := cmd.Output()
+	if err != nil {
+		return list
+	}
+	return out
 }
 
 // tokenByName returns the token with the given canonical name, or nil.
