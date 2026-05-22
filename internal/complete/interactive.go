@@ -10,6 +10,21 @@ import (
 	"replete/internal/parser"
 )
 
+// PickOptions holds the user-tunable settings for the interactive picker.
+//
+// Only cosmetic options are exposed here. The load-bearing flags the picker
+// depends on — fzf's --ansi/--expect/--prompt and bat's
+// --color=always/--paging=never/--wrap=never — are applied unconditionally in
+// code and cannot be overridden, so a bad config can't break the picker.
+type PickOptions struct {
+	// Separator divides the token name from its description in each fzf row.
+	Separator string
+	// FzfOptions are extra arguments passed to fzf (e.g. --reverse, --header).
+	FzfOptions []string
+	// BatOptions are extra arguments passed to bat (e.g. --language, --style).
+	BatOptions []string
+}
+
 // Pick runs an interactive fzf-driven completion loop over the command line in
 // `line` (cursor at `cursor`, -1 meaning end of line) and returns the resulting
 // command-line string.
@@ -21,7 +36,7 @@ import (
 //
 // An empty return value means "leave the buffer unchanged": the user cancelled
 // (Esc/Ctrl-C), or there was nothing to complete.
-func Pick(line string, cursor int, database *db.Database, separator string) (string, error) {
+func Pick(line string, cursor int, database *db.Database, opts PickOptions) (string, error) {
 	if cursor < 0 || cursor > len(line) {
 		cursor = len(line)
 	}
@@ -53,7 +68,7 @@ func Pick(line string, cursor int, database *db.Database, separator string) (str
 	// space.
 	prefix := base
 	for {
-		key, name, ok := pickOne(candidates, prefix, separator)
+		key, name, ok := pickOne(candidates, prefix, opts)
 		if !ok {
 			return "", nil // cancelled
 		}
@@ -81,18 +96,17 @@ func Pick(line string, cursor int, database *db.Database, separator string) (str
 // pickOne shows a single fzf screen for the given tokens and returns the key
 // the user pressed ("tab" or "enter") and the selected token's name. ok is
 // false if the user cancelled or fzf failed.
-func pickOne(tokens []parser.Token, prefix, separator string) (key, name string, ok bool) {
+func pickOne(tokens []parser.Token, prefix string, opts PickOptions) (key, name string, ok bool) {
 	var list bytes.Buffer
-	WriteRaw(&list, tokens, separator)
+	WriteRaw(&list, tokens, opts.Separator)
 
-	cmd := exec.Command("fzf",
-		"--ansi", "--reverse", "--no-sort",
-		"--prompt", prefix+"> ",
-		"--header", "Enter: accept   Tab: drill into subcommand   Esc: cancel",
-		"--header-first", "--info=inline-right",
-		"--expect=tab,enter",
-	)
-	cmd.Stdin = bytes.NewReader(colorize(list.Bytes()))
+	// --ansi (for bat colors), --expect (the key protocol) and --prompt are
+	// required by the picker; user-tunable extras follow.
+	args := []string{"--ansi", "--expect=tab,enter", "--prompt", prefix + "> "}
+	args = append(args, opts.FzfOptions...)
+
+	cmd := exec.Command("fzf", args...)
+	cmd.Stdin = bytes.NewReader(colorize(list.Bytes(), opts.BatOptions))
 	cmd.Stderr = os.Stderr // fzf renders its UI here
 
 	out, err := cmd.Output()
@@ -109,7 +123,7 @@ func pickOne(tokens []parser.Token, prefix, separator string) (key, name string,
 	key = strings.TrimSpace(lines[0])
 
 	name = lines[1]
-	if i := strings.Index(name, separator); i >= 0 {
+	if i := strings.Index(name, opts.Separator); i >= 0 {
 		name = name[:i]
 	}
 	name = strings.TrimSpace(name)
@@ -124,11 +138,15 @@ func pickOne(tokens []parser.Token, prefix, separator string) (key, name string,
 // back out of the selection it reports. If bat is missing or fails, the input
 // is returned unchanged so the picker still works (just uncolored).
 //
-// --wrap=never is essential: bat otherwise wraps long descriptions onto extra
-// lines, which fzf would then present as separate, bogus entries.
-func colorize(list []byte) []byte {
-	cmd := exec.Command("bat", "-l", "help",
-		"--color=always", "--paging=never", "--style=plain", "--wrap=never")
+// --color=always, --paging=never and --wrap=never are applied unconditionally:
+// without them bat would emit no color when piped, hang on a pager, or wrap
+// long descriptions onto extra lines that fzf would show as bogus entries.
+// batOptions supplies the user-tunable extras (language, style, ...).
+func colorize(list []byte, batOptions []string) []byte {
+	args := append([]string{}, batOptions...)
+	args = append(args, "--color=always", "--paging=never", "--wrap=never")
+
+	cmd := exec.Command("bat", args...)
 	cmd.Stdin = bytes.NewReader(list)
 	out, err := cmd.Output()
 	if err != nil {

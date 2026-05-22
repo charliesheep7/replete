@@ -14,8 +14,10 @@ var defaultConfigJSON []byte
 
 // Config holds user-configurable settings.
 type Config struct {
-	Hotkey       string `json:"hotkey"`
-	FzfSeparator string `json:"fzf_separator"`
+	Hotkey       string   `json:"hotkey"`
+	FzfSeparator string   `json:"fzf_separator"`
+	FzfOptions   []string `json:"fzf_options"`
+	BatOptions   []string `json:"bat_options"`
 }
 
 // Path returns the XDG-compliant path to the user's config file.
@@ -78,10 +80,28 @@ func Hotkey(cfg *Config) string {
 }
 
 // FzfSeparator returns the separator string used between the token name and
-// description in fzf output, falling back to "  : " if not set.
+// description in fzf output, falling back to the built-in default if not set.
 func FzfSeparator(cfg *Config) string {
 	if cfg.FzfSeparator == "" {
-		return "  : "
+		return Default().FzfSeparator
 	}
 	return cfg.FzfSeparator
+}
+
+// FzfOptions returns the extra arguments passed to fzf by the interactive
+// picker, falling back to the built-in defaults if the config omits them.
+func FzfOptions(cfg *Config) []string {
+	if len(cfg.FzfOptions) == 0 {
+		return Default().FzfOptions
+	}
+	return cfg.FzfOptions
+}
+
+// BatOptions returns the extra arguments passed to bat by the interactive
+// picker, falling back to the built-in defaults if the config omits them.
+func BatOptions(cfg *Config) []string {
+	if len(cfg.BatOptions) == 0 {
+		return Default().BatOptions
+	}
+	return cfg.BatOptions
 }

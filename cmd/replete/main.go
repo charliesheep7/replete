@@ -367,19 +367,35 @@ line. Tab drills into a subcommand's help, Enter accepts the highlighted item,
 and Esc cancels. The resulting command line is printed to stdout (empty if the
 user cancelled or there was nothing to complete).
 
-This is the command the shell integration hotkey invokes.`,
+This is the command the shell integration hotkey invokes. It exits with code 2
+when the command has no help tree in the database, so the shell integration
+can fall back to its native help binding instead.`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			database, err := db.Read()
 			if err != nil {
 				return err
 			}
+
+			// If the command has no help tree in the database, exit 2 so the
+			// shell integration can fall back to its native help binding.
+			spec := complete.ParseCmdline(args[0], cursorPos)
+			if !spec.Exit {
+				if _, ok := database.Apps[spec.PrimaryCommand]; !ok {
+					os.Exit(2)
+				}
+			}
+
 			cfg, err := config.Read()
 			if err != nil {
 				return err
 			}
 
-			result, err := complete.Pick(args[0], cursorPos, database, config.FzfSeparator(cfg))
+			result, err := complete.Pick(args[0], cursorPos, database, complete.PickOptions{
+				Separator:  config.FzfSeparator(cfg),
+				FzfOptions: config.FzfOptions(cfg),
+				BatOptions: config.BatOptions(cfg),
+			})
 			if err != nil {
 				return err
 			}

@@ -1,4 +1,15 @@
 {
   "hotkey": "alt-h",
-  "fzf_separator": "  : "
+  "fzf_separator": "  ",
+  "fzf_options": [
+    "--reverse",
+    "--header", "Enter: accept   Tab: pick and drill down   Esc: cancel",
+    "--header-first",
+    "--info=inline-right",
+    "--scheme=path"
+  ],
+  "bat_options": [
+    "--language", "help",
+    "--style", "plain"
+  ]
 }

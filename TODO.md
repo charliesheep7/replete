@@ -1,6 +1,6 @@
 # Work to Do
 
-1. We have a runaway parser situation with 'pi', caused by aliases. We probably need to update the system prompt to guard against this (look for aliases and don't treat aliases as subcommands), and also have a default maxDepth configured to 5.
+1. We get into runaway parser situations with many apps, including "pi". This is often caused by aliases, often caused by the way that subcommands are indicated in the help text. We probably need to update the system prompt to guard against this (look for aliases and don't treat aliases as subcommands), and also have a default maxDepth configured to 5.
 
 This is the problematic help text from e.g. `pi remove --help`:
 
@@ -25,4 +25,4 @@ But pressing Tab should insert the selected token, clear the fzf search, and con
 
 # Experiments to Consider
 
-1. Could we potentially split the fzf screen into a preview on the right and a short summary of the commands on the left?
+1. More intelligent choice between running `man <cmd>`, `<cmd> --help`, `<cmd> help <subcommand>`, etc.

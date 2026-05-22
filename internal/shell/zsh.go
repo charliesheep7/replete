@@ -19,6 +19,15 @@ _replete_widget() {
   # The widget only has to swap that into the buffer.
   local result
   result=$(replete pick "$BUFFER" --cursor-position "$CURSOR" </dev/tty)
+  local ret=$?
+
+  # Exit code 2 means replete has no help tree for this command. Fall back to
+  # zsh's native help widget (run-help, normally aliased to man) so the hotkey
+  # still does something useful for unknown commands.
+  if (( ret == 2 )); then
+    zle run-help
+    return
+  fi
 
   if [[ -n "$result" ]]; then
     BUFFER="$result"
