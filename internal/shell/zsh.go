@@ -12,34 +12,20 @@ const zshScript = `# replete shell integration for zsh
 #   eval "$(replete init)"
 
 _replete_widget() {
-  [[ -z "$BUFFER" ]] && return 1
+  [[ -z "$BUFFER" ]] && return
 
-  local output
-  output=$(replete complete "$BUFFER" --cursor-position "$CURSOR" --raw 2>/dev/null)
-  [[ $? -ne 0 || -z "$output" ]] && return 1
+  # 'replete pick' drives the whole interactive fzf picker itself (drilling
+  # into subcommands on Tab) and prints the resulting command line on stdout.
+  # The widget only has to swap that into the buffer.
+  local result
+  result=$(replete pick "$BUFFER" --cursor-position "$CURSOR" </dev/tty)
 
-  local selected
-  selected=$(printf '%s\n' "$output" | \
-    fzf --ansi --reverse \
-        --header="$BUFFER" --header-first --info=inline-right)
-  [[ -z "$selected" ]] && return 0
-
-  # Extract token name (everything before the separator).
-  local name="${selected%%{{.Separator}}*}"
-
-  # Insert the selection, replacing any partial token.
-  if [[ "$BUFFER" == *" " ]]; then
-    # Buffer ends with space: append directly.
-    BUFFER="${BUFFER}${name} "
-  elif [[ "$BUFFER" == *" "* ]]; then
-    # Buffer has a space: replace the partial (last word).
-    BUFFER="${BUFFER% *} ${name} "
-  else
-    # Single word (just the command): append with space.
-    BUFFER="${BUFFER} ${name} "
+  if [[ -n "$result" ]]; then
+    BUFFER="$result"
+    CURSOR=${#BUFFER}
   fi
-  CURSOR=${#BUFFER}
-  zle redisplay
+
+  zle reset-prompt
 }
 
 zle -N _replete_widget
@@ -47,15 +33,14 @@ bindkey '{{.Hotkey}}' _replete_widget
 `
 
 type zshParams struct {
-	Hotkey    string
-	Separator string
+	Hotkey string
 }
 
 // WriteZsh writes the zsh integration script to w with the given hotkey
 // translated to zsh bindkey syntax.
-func WriteZsh(w io.Writer, hotkey, separator string) error {
+func WriteZsh(w io.Writer, hotkey string) error {
 	t := template.Must(template.New("zsh").Parse(zshScript))
-	return t.Execute(w, zshParams{Hotkey: TranslateHotkeyZsh(hotkey), Separator: separator})
+	return t.Execute(w, zshParams{Hotkey: TranslateHotkeyZsh(hotkey)})
 }
 
 // TranslateHotkeyZsh converts a generic hotkey name like "alt-h" to the
