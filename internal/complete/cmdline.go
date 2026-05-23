@@ -2,6 +2,13 @@ package complete
 
 import "strings"
 
+// privilegeEscalators are commands that prefix another command with elevated
+// privileges. ParseCmdline strips them so that e.g. "sudo pip install" is
+// treated identically to "pip install" for help lookup and completion.
+var privilegeEscalators = map[string]bool{
+	"sudo": true, "doas": true, "pkexec": true,
+}
+
 // SearchSpec is the result of parsing a command line for completion.
 // Fields are ordered alphabetically by JSON tag.
 type SearchSpec struct {
@@ -39,6 +46,12 @@ func ParseCmdline(line string, cursor int) SearchSpec {
 	tokens := strings.Fields(segment)
 	if len(tokens) == 0 {
 		return SearchSpec{Exit: true, SearchPath: []string{}}
+	}
+
+	// Strip a leading privilege escalator so "sudo pip install" is treated
+	// the same as "pip install" for DB lookup and help fetching.
+	if len(tokens) > 1 && privilegeEscalators[tokens[0]] {
+		tokens = tokens[1:]
 	}
 
 	primaryCommand := tokens[0]
