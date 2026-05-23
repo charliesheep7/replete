@@ -6,13 +6,29 @@ import (
 	"encoding/json"
 	_ "embed"
 	"fmt"
+	"os"
 	"os/exec"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
 
 	anyllm "github.com/mozilla-ai/any-llm-go"
 )
+
+// manAnsiRE matches ANSI SGR escape sequences produced by some man implementations.
+var manAnsiRE = regexp.MustCompile("\x1b\\[[0-9;]*m")
+
+// manBackspaceRE matches overstrike sequences used for bold/underline in man output
+// (e.g. "A\x08A" for bold A, "_\x08A" for underlined A).
+var manBackspaceRE = regexp.MustCompile(".\x08")
+
+// cleanManText strips the control sequences that man pages embed for formatting.
+func cleanManText(s string) string {
+	s = manAnsiRE.ReplaceAllString(s, "")
+	s = manBackspaceRE.ReplaceAllString(s, "")
+	return s
+}
 
 // SystemPrompt is the LLM system prompt for extracting structured tokens from
 // CLI help text. It is embedded at build time from system_prompt.md.
@@ -71,17 +87,26 @@ func helpStrategies(command string) []helpStrategy {
 }
 
 // runStrategy executes one help strategy and returns the combined output and
-// whether the process exited with code 0.
+// whether the process exited with code 0. For man strategies it suppresses the
+// pager and cleans up the overstrike/ANSI formatting man embeds.
 func runStrategy(ctx context.Context, strat helpStrategy) (text string, exitZero bool) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
 	cmd := exec.CommandContext(ctx, strat.args[0], strat.args[1:]...)
+	if strat.language == "man" {
+		// Prevent man from invoking a pager; keep lines to a sane width.
+		cmd.Env = append(os.Environ(), "MANPAGER=cat", "PAGER=cat", "MANWIDTH=80")
+	}
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
 	err := cmd.Run()
-	return buf.String(), err == nil
+	text = buf.String()
+	if strat.language == "man" {
+		text = cleanManText(text)
+	}
+	return text, err == nil
 }
 
 // bestHelp tries all strategies concurrently and returns the text and bat
