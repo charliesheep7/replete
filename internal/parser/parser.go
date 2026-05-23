@@ -55,6 +55,14 @@ type helpStrategy struct {
 	language string   // bat language hint: "help" or "man"
 }
 
+// privilegeEscalators is the set of commands that prefix another command with
+// elevated privileges. When one leads the command path we strip it and build
+// help strategies for the underlying command instead, so we never invoke e.g.
+// "sudo pip install --help" (which would prompt for a password).
+var privilegeEscalators = map[string]bool{
+	"sudo": true, "doas": true, "pkexec": true,
+}
+
 // helpStrategies returns the ordered set of strategies to try for command.
 // For a single-word command (e.g. "git") this includes a man-page attempt;
 // for multi-part commands (e.g. "git clone") it does not, since man pages
@@ -65,6 +73,12 @@ func helpStrategies(command string) []helpStrategy {
 		return nil
 	}
 
+	// Strip a leading privilege escalator when there is an underlying command,
+	// so we fetch help directly from the real binary.
+	if privilegeEscalators[parts[0]] && len(parts) > 1 {
+		parts = parts[1:]
+	}
+
 	var strats []helpStrategy
 
 	// Standard flags tried first since they're the most reliable.
@@ -73,10 +87,14 @@ func helpStrategies(command string) []helpStrategy {
 		helpStrategy{args: append(append([]string{}, parts...), "-h"), language: "help"},
 	)
 
-	// "<cmd> help [sub...]" — restructure the path to put "help" after the root.
-	helpArgs := []string{parts[0], "help"}
-	helpArgs = append(helpArgs, parts[1:]...)
-	strats = append(strats, helpStrategy{args: helpArgs, language: "help"})
+	// "<cmd> help <sub...>" — only meaningful when there is a subcommand to ask
+	// about; without one, "<cmd> help" is often interpreted as running a command
+	// named "help" (e.g. sudo would try to execute help as root).
+	if len(parts) > 1 {
+		helpArgs := []string{parts[0], "help"}
+		helpArgs = append(helpArgs, parts[1:]...)
+		strats = append(strats, helpStrategy{args: helpArgs, language: "help"})
+	}
 
 	// Man page only for root-level commands.
 	if len(parts) == 1 {
