@@ -13,6 +13,7 @@ type Token struct {
 	Required    bool       `json:"required,omitempty"`
 	Tokens      []Token    `json:"tokens,omitempty"`
 	Type        string     `json:"type"`
+	Usage       string     `json:"usage,omitempty"`
 }
 
 // Argument describes a value slot for an option or positional argument.

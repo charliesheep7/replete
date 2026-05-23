@@ -175,7 +175,7 @@ func newAddCmd() *cobra.Command {
 
 			d := &display{}
 			c := newCrawler(client, d)
-			tokens, err := c.BuildTree(ctx, args[0], flagDepth)
+			tokens, rootUsage, err := c.BuildTree(ctx, args[0], flagDepth)
 			if err != nil {
 				return err
 			}
@@ -189,12 +189,14 @@ func newAddCmd() *cobra.Command {
 			if entry, ok := database.Apps[primaryCmd]; ok {
 				entry.Version = ver
 				entry.UpdatedAt = now
+				entry.Usage = rootUsage
 				entry.Tokens = tokens
 			} else {
 				database.Apps[primaryCmd] = &db.AppEntry{
 					Version:   ver,
 					AddedAt:   now,
 					UpdatedAt: now,
+					Usage:     rootUsage,
 					Tokens:    tokens,
 				}
 			}
@@ -362,7 +364,7 @@ func newParseCmd() *cobra.Command {
 			}
 			c := newCrawler(client, nil)
 
-			tokens, _, err := c.Crawl(cmd.Context(), args[0], 0)
+			tokens, _, _, err := c.Crawl(cmd.Context(), args[0], 0)
 			if err != nil {
 				return err
 			}

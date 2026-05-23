@@ -22,6 +22,7 @@ type AppEntry struct {
 	AddedAt   time.Time      `json:"addedAt"`
 	Tokens    []parser.Token `json:"tokens"`
 	UpdatedAt time.Time      `json:"updatedAt"`
+	Usage     string         `json:"usage,omitempty"`
 	Version   string         `json:"version,omitempty"`
 }
 

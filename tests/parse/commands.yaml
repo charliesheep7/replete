@@ -1,3 +1,18 @@
+usage-extraction:
+  input: |
+    Usage: pi update [source|self|pi] [--self] [--extensions] [--extension <source>] [--force]
+
+    Update a package or pi itself.
+
+    Options:
+      --self              Update pi itself
+      --extensions        Update all extensions
+      --extension <source>  Update a specific extension
+      --force             Force update even if up to date
+  comments: >
+    The usage synopsis must be extracted verbatim (minus the "Usage:" label).
+    The tokens list must include the options.
+
 simple-command:
   input: "  clone    Clone a repository into a new directory"
   comments: >

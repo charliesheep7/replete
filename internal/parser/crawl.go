@@ -18,7 +18,7 @@ type Crawler struct {
 	// first successful parse. It is set once and safe to read after
 	// BuildTree/Crawl returns.
 	resolvedModel string
-	resolvedOnce sync.Once
+	resolvedOnce  sync.Once
 
 	// OnParsing is called just before sending help text to the LLM.
 	// helpLines is the line count of the captured help text.
@@ -39,11 +39,11 @@ func (c *Crawler) ResolvedModel() string {
 
 // parseOne captures a command's help text, fires the OnParsing callback,
 // sends it to the LLM (under the semaphore), and fires OnSaved.
-// Returns the parsed tokens and the raw help text.
-func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string, error) {
+// Returns the parsed tokens, the raw help text, and the usage synopsis.
+func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string, string, error) {
 	helpText, err := GetHelp(ctx, command)
 	if err != nil {
-		return nil, "", fmt.Errorf("getting help for %q: %w", command, err)
+		return nil, "", "", fmt.Errorf("getting help for %q: %w", command, err)
 	}
 
 	helpLines := strings.Count(helpText, "\n")
@@ -55,14 +55,14 @@ func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string
 	select {
 	case c.Sem <- struct{}{}:
 	case <-ctx.Done():
-		return nil, helpText, ctx.Err()
+		return nil, helpText, "", ctx.Err()
 	}
 
 	result, err := ParseHelp(ctx, c.Client, c.Model, command, helpText)
 	<-c.Sem
 
 	if err != nil {
-		return nil, helpText, fmt.Errorf("parsing %q: %w", command, err)
+		return nil, helpText, "", fmt.Errorf("parsing %q: %w", command, err)
 	}
 
 	if result.Model != "" {
@@ -73,23 +73,26 @@ func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string
 		c.OnSaved(command, len(result.Tokens))
 	}
 
-	return result.Tokens, helpText, nil
+	return result.Tokens, helpText, result.Usage, nil
 }
 
 // Crawl parses the help for command and recursively processes any subcommands
 // found in the output, up to depth levels deep. A depth of -1 means unlimited;
 // 0 means parse this level only without recursing.
 //
+// Returns the token list, the raw help text, and the usage synopsis for command.
+// Each command token in the returned list has its own Usage set from its help page.
+//
 // The semaphore in Crawler.Sem is shared across all goroutines spawned during
 // the entire recursive tree walk, ensuring a global cap on concurrent LLM calls.
-func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token, string, error) {
-	tokens, rawHelp, err := c.parseOne(ctx, command)
+func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token, string, string, error) {
+	tokens, rawHelp, usage, err := c.parseOne(ctx, command)
 	if err != nil {
-		return nil, rawHelp, err
+		return nil, rawHelp, "", err
 	}
 
 	if depth == 0 {
-		return tokens, rawHelp, nil
+		return tokens, rawHelp, usage, nil
 	}
 
 	// Collect subcommands.
@@ -100,7 +103,7 @@ func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token
 		}
 	}
 	if len(subs) == 0 {
-		return tokens, rawHelp, nil
+		return tokens, rawHelp, usage, nil
 	}
 
 	// Build a set of all token names already in the command path so we can
@@ -144,13 +147,14 @@ func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token
 		go func(tok *Token) {
 			defer wg.Done()
 			subCmd := command + " " + tok.Name
-			subTokens, _, err := c.Crawl(ctx, subCmd, nextDepth)
+			subTokens, _, subUsage, err := c.Crawl(ctx, subCmd, nextDepth)
 			if err != nil {
 				mu.Lock()
 				warnings = append(warnings, fmt.Sprintf("%s: %v", subCmd, err))
 				mu.Unlock()
 				return
 			}
+			tok.Usage = subUsage
 			tok.Tokens = subTokens
 		}(tok)
 	}
@@ -161,41 +165,48 @@ func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token
 		fmt.Fprintf(os.Stderr, "  \033[31mWarning\033[0m %s\n", w)
 	}
 
-	return tokens, rawHelp, nil
+	return tokens, rawHelp, usage, nil
 }
 
 // BuildTree builds the full token tree for a command. If command contains
 // subcommands (e.g. "llm prompt"), the intermediate levels are parsed at depth 0
 // and only the deepest level is crawled recursively. The result is the complete
 // token tree rooted at the primary command.
-func (c *Crawler) BuildTree(ctx context.Context, command string, depth int) ([]Token, error) {
+//
+// Returns the token tree and the usage synopsis for the root command.
+func (c *Crawler) BuildTree(ctx context.Context, command string, depth int) ([]Token, string, error) {
 	parts := strings.Fields(command)
 
 	// Single command: full recursive crawl.
 	if len(parts) == 1 {
-		tokens, _, err := c.Crawl(ctx, command, depth)
-		return tokens, err
+		tokens, _, usage, err := c.Crawl(ctx, command, depth)
+		return tokens, usage, err
 	}
 
 	// Multi-part: parse each intermediate level at depth 0, then crawl the leaf.
 	levels := make([][]Token, len(parts)-1)
+	var rootUsage string
 	for i := 0; i < len(parts)-1; i++ {
 		cmd := strings.Join(parts[:i+1], " ")
-		tokens, _, err := c.parseOne(ctx, cmd)
+		tokens, _, usage, err := c.parseOne(ctx, cmd)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		levels[i] = tokens
+		if i == 0 {
+			rootUsage = usage
+		}
 	}
 
 	// Crawl the full command recursively.
-	leafTokens, _, err := c.Crawl(ctx, command, depth)
+	leafTokens, _, leafUsage, err := c.Crawl(ctx, command, depth)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 
 	// Chain from bottom up: attach each level's result to its parent.
 	currentTokens := leafTokens
+	currentUsage := leafUsage
 	for i := len(parts) - 1; i >= 1; i-- {
 		subName := parts[i]
 		parentTokens := levels[i-1]
@@ -203,15 +214,17 @@ func (c *Crawler) BuildTree(ctx context.Context, command string, depth int) ([]T
 		for j := range parentTokens {
 			if parentTokens[j].Name == subName && parentTokens[j].Type == "command" {
 				parentTokens[j].Tokens = currentTokens
+				parentTokens[j].Usage = currentUsage
 				found = true
 				break
 			}
 		}
 		if !found {
-			return nil, fmt.Errorf("subcommand %q not found in %s help output", subName, strings.Join(parts[:i], " "))
+			return nil, "", fmt.Errorf("subcommand %q not found in %s help output", subName, strings.Join(parts[:i], " "))
 		}
 		currentTokens = parentTokens
+		currentUsage = ""
 	}
 
-	return levels[0], nil
+	return levels[0], rootUsage, nil
 }

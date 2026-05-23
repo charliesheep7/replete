@@ -28,6 +28,7 @@ type LLMClient interface {
 // ParseResult holds the output of a ParseHelp call.
 type ParseResult struct {
 	Tokens []Token
+	Usage  string // first usage synopsis line, if present in the help text
 	Model  string // actual model name from the API response
 }
 
@@ -85,12 +86,23 @@ func ParseHelp(ctx context.Context, client LLMClient, model, command, helpText s
 	}
 
 	raw := ExtractJSON(content)
-	var tokens []Token
-	if err := json.Unmarshal([]byte(raw), &tokens); err != nil {
-		return nil, fmt.Errorf("invalid JSON: %w\n%s", err, raw)
+
+	// The LLM now returns {"usage": "...", "tokens": [...]}. Accept both the
+	// new envelope format and a bare array for robustness.
+	var envelope struct {
+		Usage  string  `json:"usage"`
+		Tokens []Token `json:"tokens"`
+	}
+	if err := json.Unmarshal([]byte(raw), &envelope); err != nil || envelope.Tokens == nil {
+		// Fall back to bare array (no usage).
+		var tokens []Token
+		if err2 := json.Unmarshal([]byte(raw), &tokens); err2 != nil {
+			return nil, fmt.Errorf("invalid JSON: %w\n%s", err2, raw)
+		}
+		envelope.Tokens = tokens
 	}
 
-	return &ParseResult{Tokens: tokens, Model: resp.Model}, nil
+	return &ParseResult{Tokens: envelope.Tokens, Usage: envelope.Usage, Model: resp.Model}, nil
 }
 
 // ExtractJSON strips markdown code fences if the LLM wraps its JSON output in them.

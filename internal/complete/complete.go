@@ -62,3 +62,34 @@ func matchesNameOrAlias(tok parser.Token, name string) bool {
 	}
 	return false
 }
+
+// LookupUsage returns the usage synopsis string for the command at the end of
+// prefix. For a root-level prefix (e.g. "pi ") it returns the app entry's
+// usage; for a subcommand prefix (e.g. "pi update ") it returns that
+// subcommand token's usage. Returns "" if no usage is stored.
+func LookupUsage(prefix string, database *db.Database) string {
+	spec := ParseCmdline(prefix, len(prefix))
+	if spec.Exit {
+		return ""
+	}
+	entry, ok := database.Apps[spec.PrimaryCommand]
+	if !ok {
+		return ""
+	}
+	if len(spec.SearchPath) == 0 {
+		return entry.Usage
+	}
+	candidates := entry.Tokens
+	for i, step := range spec.SearchPath {
+		for _, tok := range candidates {
+			if tok.Type == "command" && matchesNameOrAlias(tok, step) {
+				if i == len(spec.SearchPath)-1 {
+					return tok.Usage
+				}
+				candidates = tok.Tokens
+				break
+			}
+		}
+	}
+	return ""
+}

@@ -68,7 +68,8 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 	// space.
 	prefix := base
 	for {
-		key, canonName, ok := pickOne(candidates, prefix, opts)
+		usage := LookupUsage(prefix, database)
+		key, canonName, ok := pickOne(candidates, prefix, usage, opts)
 		if !ok {
 			return "", nil // cancelled
 		}
@@ -103,7 +104,12 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 // pickOne shows a single fzf screen for the given tokens and returns the key
 // the user pressed ("tab" or "enter") and the selected token's name. ok is
 // false if the user cancelled or fzf failed.
-func pickOne(tokens []parser.Token, prefix string, opts PickOptions) (key, name string, ok bool) {
+//
+// usage is the synopsis string for the current command level. When non-empty it
+// is injected as the fzf header (overriding any --header in fzf_options, since
+// it is appended after). When empty the user's configured header (if any) shows
+// as the fallback.
+func pickOne(tokens []parser.Token, prefix, usage string, opts PickOptions) (key, name string, ok bool) {
 	var list bytes.Buffer
 	WriteRaw(&list, tokens, opts.Separator)
 
@@ -116,6 +122,11 @@ func pickOne(tokens []parser.Token, prefix string, opts PickOptions) (key, name 
 		"--prompt", prefix + "> ",
 	}
 	args = append(args, opts.FzfOptions...)
+	// Inject the usage string as the fzf header after fzf_options so it takes
+	// precedence over any static --header the user has configured.
+	if usage != "" {
+		args = append(args, "--header-first", "--header", usage)
+	}
 
 	cmd := exec.Command("fzf", args...)
 	cmd.Stdin = bytes.NewReader(colorize(list.Bytes(), opts.BatOptions))

@@ -171,6 +171,29 @@ func TestParse(t *testing.T) {
 	}
 }
 
+// envelope is the new LLM output format: {"usage":"...","tokens":[...]}.
+// We also accept a bare token array for robustness.
+type envelope struct {
+	Usage  string           `json:"usage"`
+	Tokens []map[string]any `json:"tokens"`
+}
+
+// decodeOutput decodes LLM output (or a fixture file) into an envelope.
+// It accepts both the new {"usage","tokens"} object format and a bare array
+// (treated as tokens-only, no usage).
+func decodeOutput(data []byte) (envelope, error) {
+	var env envelope
+	if err := json.Unmarshal(data, &env); err == nil && env.Tokens != nil {
+		return env, nil
+	}
+	var tokens []map[string]any
+	if err := json.Unmarshal(data, &tokens); err != nil {
+		return env, err
+	}
+	env.Tokens = tokens
+	return env, nil
+}
+
 // runCase calls the LLM and asserts the response against the expected result file.
 // It writes into res before any t.Fatal call so the caller's defer can capture it.
 func runCase(t *testing.T, c completer, systemPrompt, input, resultFile string, res *caseResult) {
@@ -203,11 +226,9 @@ func runCase(t *testing.T, c completer, systemPrompt, input, resultFile string, 
 		return
 	}
 
-	raw := extractJSON(content)
-
-	var actual []map[string]any
-	if err := json.Unmarshal([]byte(raw), &actual); err != nil {
-		res.failure = fmt.Sprintf("LLM output is not valid JSON: %v\n%s", err, raw)
+	actual, err := decodeOutput([]byte(extractJSON(content)))
+	if err != nil {
+		res.failure = fmt.Sprintf("LLM output is not valid JSON: %v\n%s", err, content)
 		t.Fatal(res.failure)
 		return
 	}
@@ -218,14 +239,20 @@ func runCase(t *testing.T, c completer, systemPrompt, input, resultFile string, 
 		t.Fatal(res.failure)
 		return
 	}
-	var expected []map[string]any
-	if err := json.Unmarshal(expBytes, &expected); err != nil {
+	expected, err := decodeOutput(expBytes)
+	if err != nil {
 		res.failure = fmt.Sprintf("parsing result file %s: %v", resultFile, err)
 		t.Fatal(res.failure)
 		return
 	}
 
-	failures := collectFailures(expected, actual)
+	failures := collectFailures(expected.Tokens, actual.Tokens)
+
+	// Check usage only when the fixture asserts it (non-empty expected usage).
+	if expected.Usage != "" && actual.Usage != expected.Usage {
+		failures = append(failures, fmt.Sprintf("usage\n  want: %q\n   got: %q", expected.Usage, actual.Usage))
+	}
+
 	for _, f := range failures {
 		t.Error(f)
 	}

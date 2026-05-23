@@ -1,0 +1,21 @@
+{
+  "usage": "pi update [source|self|pi] [--self] [--extensions] [--extension <source>] [--force]",
+  "tokens": [
+    {
+      "name": "--extension",
+      "type": "option"
+    },
+    {
+      "name": "--extensions",
+      "type": "flag"
+    },
+    {
+      "name": "--force",
+      "type": "flag"
+    },
+    {
+      "name": "--self",
+      "type": "flag"
+    }
+  ]
+}

@@ -33,6 +33,11 @@
           "description": "Version of the application at the time the help tree was last parsed.",
           "examples": ["2.47.0", "0.11.8", "0.72.0"]
         },
+        "usage": {
+          "type": "string",
+          "description": "Primary usage synopsis from the root command's help text, with the 'Usage:' label stripped. Omitted if not present in the help output.",
+          "examples": ["git [--version] [--help] [-C <path>] <command> [<args>]"]
+        },
         "addedAt": {
           "type": "string",
           "format": "date-time",
@@ -100,6 +105,10 @@
         "negates": {
           "type": "string",
           "description": "The 'name' of the token that this token negates. Used to express --no-X / --X pairs (e.g. '--no-hidden' negates '--hidden'). Omit if this token is not a negation."
+        },
+        "usage": {
+          "type": "string",
+          "description": "Primary usage synopsis from this subcommand's own help text, with the 'Usage:' label stripped. Present only on 'command' tokens that have been traversed. Omitted if not present in the help output."
         },
         "arguments": {
           "type": "array",
