@@ -397,18 +397,27 @@ can fall back to its native help binding instead.`,
 				return err
 			}
 
-			// If the command has no help tree in the database, exit 2 so the
-			// shell integration can fall back to its native help binding.
-			spec := complete.ParseCmdline(args[0], cursorPos)
-			if !spec.Exit {
-				if _, ok := database.Apps[spec.PrimaryCommand]; !ok {
-					os.Exit(2)
-				}
-			}
-
 			cfg, err := config.Read()
 			if err != nil {
 				return err
+			}
+
+			spec := complete.ParseCmdline(args[0], cursorPos)
+			if !spec.Exit {
+				if _, ok := database.Apps[spec.PrimaryCommand]; !ok {
+					// No DB entry: show raw help through bat+fzf and extract a token.
+					opts := complete.PickOptions{
+						Separator:  config.FzfSeparator(cfg),
+						FzfOptions: config.FzfOptions(cfg),
+						BatOptions: config.BatOptions(cfg),
+					}
+					result, err := complete.FallbackPick(cmd.Context(), args[0], cursorPos, opts)
+					if err != nil || result == "" {
+						os.Exit(2)
+					}
+					fmt.Println(result)
+					return nil
+				}
 			}
 
 			if flagVerbose {

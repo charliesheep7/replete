@@ -2,10 +2,13 @@ package complete
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"os"
 	"os/exec"
+	"regexp"
 	"strings"
+	"unicode"
 
 	"replete/internal/db"
 	"replete/internal/parser"
@@ -196,6 +199,139 @@ func tokenByName(tokens []parser.Token, name string) *parser.Token {
 		}
 	}
 	return nil
+}
+
+// ansiRE matches ANSI escape sequences (e.g. color codes from bat output).
+var ansiRE = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
+
+// FallbackPick is called when the primary command has no entry in the database.
+// It fetches the best available help text for the command, displays it in a
+// read-only bat+fzf picker (no tab-drilling, no --expect), and extracts the
+// first flag, option, or subcommand from the selected line to insert into the
+// command buffer.
+//
+// An empty return means the user cancelled or nothing useful was found in the
+// selected line — the shell integration should leave the buffer unchanged.
+func FallbackPick(ctx context.Context, line string, cursor int, opts PickOptions) (string, error) {
+	if cursor < 0 || cursor > len(line) {
+		cursor = len(line)
+	}
+
+	spec := ParseCmdline(line, cursor)
+	if spec.Exit {
+		return "", nil
+	}
+
+	// Build the command string that corresponds to the current context.
+	command := spec.PrimaryCommand
+	if len(spec.SearchPath) > 0 {
+		command += " " + strings.Join(spec.SearchPath, " ")
+	}
+
+	text, lang, err := parser.GetHelpWithLanguage(ctx, command)
+	if err != nil || strings.TrimSpace(text) == "" {
+		return "", err
+	}
+
+	// Colorize through bat.
+	batArgs := append([]string{"-l", lang}, opts.BatOptions...)
+	batArgs = append(batArgs, "--color=always", "--paging=never", "--wrap=never")
+	batCmd := exec.Command("bat", batArgs...)
+	batCmd.Stdin = strings.NewReader(text)
+	colored, err := batCmd.Output()
+	if err != nil {
+		colored = []byte(text)
+	}
+
+	// Plain fzf search — no tab/enter protocol, just a selection.
+	fzfArgs := []string{"--ansi", "--prompt", command + " (help)> "}
+	fzfArgs = append(fzfArgs, opts.FzfOptions...)
+	fzfCmd := exec.Command("fzf", fzfArgs...)
+	fzfCmd.Stdin = bytes.NewReader(colored)
+	fzfCmd.Stderr = os.Stderr
+
+	out, err := fzfCmd.Output()
+	if err != nil {
+		return "", nil // user cancelled
+	}
+
+	selected := strings.TrimRight(string(out), "\n")
+	token := extractToken(selected)
+	if token == "" {
+		return "", nil
+	}
+
+	head := line[:cursor]
+	tail := line[cursor:]
+	if spec.IsTokenCompletion {
+		head = strings.TrimSuffix(head, spec.PartialToken)
+	}
+	if !strings.HasSuffix(head, " ") {
+		head += " "
+	}
+	return head + token + " " + tail, nil
+}
+
+// extractToken scans a raw help-text line (possibly containing ANSI codes) and
+// returns the first token that looks like a CLI argument: a long flag (--foo),
+// a short flag (-v), an angle-bracket placeholder (<FILE>), or a bare lowercase
+// subcommand word. Returns "" when nothing recognisable is found.
+func extractToken(line string) string {
+	line = strings.TrimSpace(ansiRE.ReplaceAllString(line, ""))
+	if line == "" {
+		return ""
+	}
+
+	// Split on whitespace and common punctuation delimiters.
+	fields := strings.FieldsFunc(line, func(r rune) bool {
+		return r == ' ' || r == '\t' || r == ',' || r == ';' ||
+			r == '|' || r == '"' || r == '\''
+	})
+
+	for _, f := range fields {
+		// Strip surrounding brackets/parens that don't carry meaning here.
+		f = strings.Trim(f, "[](){}.")
+		if f == "" {
+			continue
+		}
+		// Long flag: --foo or --foo-bar
+		if strings.HasPrefix(f, "--") && len(f) > 2 {
+			return f
+		}
+		// Short flag: -v, -1, etc. (dash + single non-dash char)
+		if len(f) == 2 && f[0] == '-' && f[1] != '-' {
+			return f
+		}
+		// Angle-bracket placeholder: <FILE>, <COMMAND>, etc.
+		if len(f) > 2 && f[0] == '<' && f[len(f)-1] == '>' {
+			return f
+		}
+		// Bare subcommand: lowercase letter start, letters/digits/hyphens/underscores only.
+		if isSubcmdToken(f) {
+			return f
+		}
+	}
+	return ""
+}
+
+// isSubcmdToken returns true for words that look like subcommand names:
+// starts with a lowercase letter and contains only letters, digits, hyphens,
+// or underscores. Capital-starting words are skipped as they're usually
+// description prose.
+func isSubcmdToken(s string) bool {
+	if s == "" {
+		return false
+	}
+	runes := []rune(s)
+	if !unicode.IsLower(runes[0]) {
+		return false
+	}
+	for _, r := range runes[1:] {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-' && r != '_' {
+			return false
+		}
+	}
+	return true
 }
 
 // placeholderSuffix returns the text to append after insertName and the

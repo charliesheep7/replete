@@ -8,13 +8,13 @@ Store tokens in the database in the order in which they originally appeared in t
 
 When running "replete add 'pip install'", replete should not replace any existing entry for pip. Instead, it should add or replace just the "install" entry. Also add a '--replace' flag that will make it behave in the current way, replacing all the help with just the new help.
 
-## Better choice of which help output to use
+## Better choice of which help output to use ✓
 
-More intelligent choice between running `<cmd> --help`, `<cmd> help <subcommand>`, `man <cmd>`, etc. Maybe we run all of them at once and check for exit codes and number of lines returned? i.e., use the result with a zero exit code and the max amount of help returned. Some apps just aren't well behaved in that they use their own help syntax and don't reveal everything with `--help`. Often they require `<cmd> help <subcommand>`.
+Implemented: `GetHelp` now concurrently tries `--help`, `-h`, `<cmd> help [sub]`, and (for root-only commands) `man <cmd>`. Selects the result with a zero exit code and the most lines; falls back to most-lines among non-zero exits when nothing exits cleanly.
 
-## Graceful fallback when no help exists in the database
+## Graceful fallback when no help exists in the database ✓
 
-If no help exists in the database when replete is activated, fire simultaneous checks (if concurrency is efficient; if not, serial) for which help command will get us the most complete help text: try 'man', '--help', '-h', `<app> help <subcommand>`, etc. Use the same logic to select which output to use as the core parser uses. Then pipe that help text through bat to fzf with basic options: syntax highlighting (use `-l help` or `-l man` depending on which help output is chosen). This basic help display is not interactive and doesn't do any of the fancy tab/enter business or drilling into subcommands. It just makes help easier to search. When the user accepts a line, use a simple matcher to try and extract the first token that looks like a valid one: `-v` or `--concat` or `<COMMAND>` or `install`. Use whitespace, commas, etc. to select only the first eligible token. Then insert that to the command line.
+Implemented: `complete.FallbackPick` is called when `pick` finds no DB entry. It fetches the best help via `GetHelpWithLanguage`, colorizes via bat (`-l help` or `-l man`), and passes to fzf for search. On selection, `extractToken` scans the line for a long flag, short flag, angle-bracket placeholder, or bare lowercase subcommand word, and inserts the first match. Silent no-op when nothing is found.
 
 ## Make 'Esc' preserve the tokens accumulated so far
 

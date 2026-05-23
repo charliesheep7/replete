@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	anyllm "github.com/mozilla-ai/any-llm-go"
@@ -32,29 +33,127 @@ type ParseResult struct {
 	Model  string // actual model name from the API response
 }
 
-// GetHelp runs "<command> --help" and returns the combined stdout+stderr output.
-// A non-zero exit code is not treated as an error if output was produced, since
-// many CLI tools exit non-zero when invoked with --help.
-func GetHelp(ctx context.Context, command string) (string, error) {
+// helpStrategy is one way to retrieve help text for a command.
+type helpStrategy struct {
+	args     []string // executable + arguments
+	language string   // bat language hint: "help" or "man"
+}
+
+// helpStrategies returns the ordered set of strategies to try for command.
+// For a single-word command (e.g. "git") this includes a man-page attempt;
+// for multi-part commands (e.g. "git clone") it does not, since man pages
+// for subcommands are rarely well-formed and add noise.
+func helpStrategies(command string) []helpStrategy {
+	parts := strings.Fields(command)
+	if len(parts) == 0 {
+		return nil
+	}
+
+	var strats []helpStrategy
+
+	// Standard flags tried first since they're the most reliable.
+	strats = append(strats,
+		helpStrategy{args: append(append([]string{}, parts...), "--help"), language: "help"},
+		helpStrategy{args: append(append([]string{}, parts...), "-h"), language: "help"},
+	)
+
+	// "<cmd> help [sub...]" — restructure the path to put "help" after the root.
+	helpArgs := []string{parts[0], "help"}
+	helpArgs = append(helpArgs, parts[1:]...)
+	strats = append(strats, helpStrategy{args: helpArgs, language: "help"})
+
+	// Man page only for root-level commands.
+	if len(parts) == 1 {
+		strats = append(strats, helpStrategy{args: []string{"man", parts[0]}, language: "man"})
+	}
+
+	return strats
+}
+
+// runStrategy executes one help strategy and returns the combined output and
+// whether the process exited with code 0.
+func runStrategy(ctx context.Context, strat helpStrategy) (text string, exitZero bool) {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 
-	parts := strings.Fields(command)
-	args := append(parts[1:], "--help")
-	cmd := exec.CommandContext(ctx, parts[0], args...)
-
+	cmd := exec.CommandContext(ctx, strat.args[0], strat.args[1:]...)
 	var buf bytes.Buffer
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
-
 	err := cmd.Run()
-	if buf.Len() > 0 {
-		return buf.String(), nil
+	return buf.String(), err == nil
+}
+
+// bestHelp tries all strategies concurrently and returns the text and bat
+// language hint for the richest result. Selection prefers zero-exit results;
+// among equal exit status it picks the one with the most lines.
+func bestHelp(ctx context.Context, command string) (text, language string, err error) {
+	strats := helpStrategies(command)
+
+	type candidate struct {
+		text     string
+		language string
+		lines    int
+		exitZero bool
 	}
-	if err != nil {
-		return "", fmt.Errorf("running %s --help: %w", command, err)
+
+	results := make([]candidate, len(strats))
+	var wg sync.WaitGroup
+	for i, s := range strats {
+		wg.Add(1)
+		go func(i int, s helpStrategy) {
+			defer wg.Done()
+			t, z := runStrategy(ctx, s)
+			results[i] = candidate{
+				text:     t,
+				language: s.language,
+				lines:    strings.Count(t, "\n"),
+				exitZero: z,
+			}
+		}(i, s)
 	}
-	return "", nil
+	wg.Wait()
+
+	best := -1
+	for i, c := range results {
+		if c.text == "" {
+			continue
+		}
+		if best == -1 {
+			best = i
+			continue
+		}
+		b := results[best]
+		if c.exitZero && !b.exitZero {
+			best = i
+			continue
+		}
+		if !c.exitZero && b.exitZero {
+			continue
+		}
+		if c.lines > b.lines {
+			best = i
+		}
+	}
+
+	if best == -1 {
+		return "", "", fmt.Errorf("no help found for %q", command)
+	}
+	return results[best].text, results[best].language, nil
+}
+
+// GetHelp returns the best available help text for command by trying multiple
+// strategies (--help, -h, help <sub>, man) and selecting the richest result.
+// A non-zero exit code is not treated as an error if output was produced.
+func GetHelp(ctx context.Context, command string) (string, error) {
+	text, _, err := bestHelp(ctx, command)
+	return text, err
+}
+
+// GetHelpWithLanguage is like GetHelp but also returns the bat language hint
+// ("help" or "man") so callers can syntax-highlight the output appropriately.
+func GetHelpWithLanguage(ctx context.Context, command string) (text, language string, err error) {
+	return bestHelp(ctx, command)
 }
 
 // ParseHelp sends help text to the LLM and returns the parsed tokens.
