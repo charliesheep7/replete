@@ -6,6 +6,13 @@
 # bind only works in interactive shells; bail out silently otherwise.
 [[ $- == *i* ]] || return
 
+# bind -x requires bash 4+; macOS ships bash 3.2 which lacks it.
+if (( BASH_VERSINFO[0] < 4 )); then
+  echo "replete: bash integration requires bash 4+ (you have ${BASH_VERSION})" >&2
+  echo "replete: install a newer bash with: brew install bash" >&2
+  return 1
+fi
+
 _replete_widget() {
   [[ -z "$READLINE_LINE" ]] && return
 

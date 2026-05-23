@@ -404,11 +404,14 @@ func newInitCmd() *cobra.Command {
 to a hotkey. Auto-detects your shell from $SHELL, or use --zsh/--bash/--fish
 to override.
 
-  # Add to your .zshrc:
+  # Add to your .zshrc or .bashrc:
   eval "$(replete init)"
 
 The hotkey defaults to alt-h and can be changed via the REPLETE_HOTKEY
-environment variable or in ~/.config/replete/config.json.`,
+environment variable or in ~/.config/replete/config.json.
+
+The bash integration requires bash 4 or later. macOS ships bash 3.2;
+install a newer version with: brew install bash`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Ensure config exists (copies default if needed; messages to stderr).
