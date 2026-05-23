@@ -151,17 +151,25 @@ func newCrawler(client parser.LLMClient, d *display) *parser.Crawler {
 }
 
 func newAddCmd() *cobra.Command {
-	return &cobra.Command{
+	var flagReplace bool
+
+	c := &cobra.Command{
 		Use:   "add <command>",
 		Short: "Parse help tree for a command, add to the database, and register completions",
-		Args:  cobra.ExactArgs(1),
+		Long: `Parse help tree for a command and add it to the database.
+
+By default, when an entry already exists, only the specific subcommand path
+being added is updated — existing sibling subcommands are preserved. Use
+--replace to overwrite the entire root entry instead.`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			client, err := newProvider()
 			if err != nil {
 				return err
 			}
 			ctx := cmd.Context()
-			primaryCmd := strings.Fields(args[0])[0]
+			parts := strings.Fields(args[0])
+			primaryCmd := parts[0]
 
 			ver := parser.GetVersion(ctx, primaryCmd)
 			verStr := ""
@@ -174,8 +182,8 @@ func newAddCmd() *cobra.Command {
 				cGreen, cReset, flagModel)
 
 			d := &display{}
-			c := newCrawler(client, d)
-			tokens, rootUsage, err := c.BuildTree(ctx, args[0], flagDepth)
+			cr := newCrawler(client, d)
+			tokens, rootUsage, err := cr.BuildTree(ctx, args[0], flagDepth)
 			if err != nil {
 				return err
 			}
@@ -187,10 +195,20 @@ func newAddCmd() *cobra.Command {
 
 			now := time.Now().UTC()
 			if entry, ok := database.Apps[primaryCmd]; ok {
-				entry.Version = ver
-				entry.UpdatedAt = now
-				entry.Usage = rootUsage
-				entry.Tokens = tokens
+				// Additive by default: splice only the targeted subcommand path.
+				// --replace overwrites the whole root entry.
+				if !flagReplace && len(parts) > 1 {
+					subPath := parts[1:]
+					if leaf := tokenAtPath(tokens, subPath); leaf != nil {
+						entry.Tokens = spliceToken(entry.Tokens, subPath, *leaf)
+					}
+					entry.UpdatedAt = now
+				} else {
+					entry.Version = ver
+					entry.UpdatedAt = now
+					entry.Usage = rootUsage
+					entry.Tokens = tokens
+				}
 			} else {
 				database.Apps[primaryCmd] = &db.AppEntry{
 					Version:   ver,
@@ -212,13 +230,58 @@ func newAddCmd() *cobra.Command {
 			fmt.Fprintf(os.Stderr, "  %sStats%s  %d commands, %d flags, %d options, %d arguments\n",
 				cGreen, cReset, counts.Command, counts.Flag, counts.Option, counts.Argument)
 
-			if m := c.ResolvedModel(); m != "" {
+			if m := cr.ResolvedModel(); m != "" {
 				fmt.Fprintf(os.Stderr, "  %sModel%s %s\n", cGreen, cReset, m)
 			}
 
 			return nil
 		},
 	}
+
+	c.Flags().BoolVar(&flagReplace, "replace", false, "replace the entire root entry instead of merging the subcommand")
+	return c
+}
+
+// tokenAtPath walks the token tree following path and returns the token at the
+// leaf, or nil if any step is missing.
+func tokenAtPath(tokens []parser.Token, path []string) *parser.Token {
+	if len(path) == 0 {
+		return nil
+	}
+	for i := range tokens {
+		if tokens[i].Name == path[0] {
+			if len(path) == 1 {
+				return &tokens[i]
+			}
+			return tokenAtPath(tokens[i].Tokens, path[1:])
+		}
+	}
+	return nil
+}
+
+// spliceToken replaces the token at path within tokens with replacement. If no
+// token at that path exists it is appended at the leaf level. tokens is
+// modified in place (slice elements are structs so the slice header is
+// returned to handle the append case at the top level).
+func spliceToken(tokens []parser.Token, path []string, replacement parser.Token) []parser.Token {
+	if len(path) == 0 {
+		return tokens
+	}
+	for i := range tokens {
+		if tokens[i].Name == path[0] {
+			if len(path) == 1 {
+				tokens[i] = replacement
+			} else {
+				tokens[i].Tokens = spliceToken(tokens[i].Tokens, path[1:], replacement)
+			}
+			return tokens
+		}
+	}
+	// Not found at this level.
+	if len(path) == 1 {
+		return append(tokens, replacement)
+	}
+	return tokens
 }
 
 func newCompleteCmd() *cobra.Command {

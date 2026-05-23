@@ -1,34 +1,22 @@
 # Work to Do
 
-## Preserve sort order of original help text in the db and the fzf picker
+## Preserve sort order of original help text in the db and the fzf picker ✓
 
-Store tokens in the database in the order in which they originally appeared in the help text, and then show them in the fzf picker in that same order. How can we best do this? System prompt update?
+Implemented: added "Emit tokens in the same order they appear in the help text" to the system prompt. JSON arrays already preserve insertion order through the Go parser; the LLM was the only thing that could reorder.
 
-## Make `replete add` additive by default instead of destructive
+## Make `replete add` additive by default instead of destructive ✓
 
-When running "replete add 'pip install'", replete should not replace any existing entry for pip. Instead, it should add or replace just the "install" entry. Also add a '--replace' flag that will make it behave in the current way, replacing all the help with just the new help.
+Implemented: when an entry already exists and the command is multi-part (e.g. `pip install`), `add` now splices only the targeted subcommand token into the existing entry, leaving sibling subcommands intact. Single-word adds still replace the whole root entry. `--replace` flag restores the old destructive behavior.
 
-## Better choice of which help output to use ✓
+## Make 'Esc' preserve the tokens accumulated so far ✓
 
-Implemented: `GetHelp` now concurrently tries `--help`, `-h`, `<cmd> help [sub]`, and (for root-only commands) `man <cmd>`. Selects the result with a zero exit code and the most lines; falls back to most-lines among non-zero exits when nothing exits cleanly.
-
-## Graceful fallback when no help exists in the database ✓
-
-Implemented: `complete.FallbackPick` is called when `pick` finds no DB entry. It fetches the best help via `GetHelpWithLanguage`, colorizes via bat (`-l help` or `-l man`), and passes to fzf for search. On selection, `extractToken` scans the line for a long flag, short flag, angle-bracket placeholder, or bare lowercase subcommand word, and inserts the first match. Silent no-op when nothing is found.
-
-## Make 'Esc' preserve the tokens accumulated so far
-
-Modify Esc key behavior so that it inserts all tokens accumulated so far, but just doesn't take any new one from the current picker display.
+Implemented: in `Pick`, if the user has drilled into subcommands via Tab before pressing Esc, the accumulated subcommand prefix is returned rather than discarding everything. Esc with no prior Tab-drills still cancels (returns empty).
 
 ## Support 'runner'-style commands like 'uvx ruff' or 'npx prettier'
 
 Some commands are "runners" where the first part of the command string cannot be considered a "root" of the second part in the typical sense. This is a challenging pattern for this tool, and will take some design work to support.
 
 Take 'uvx', 'npx', 'uv run', etc. Those can't be treated the same way as "uv add" or "npm install": what comes after them produces a completely different help tree. How can we solve this, so that a user can type `uvx ruff<alt-h>`, and get help for ruff if they've added ruff? Maybe make this configurable, with a default set of "special prefixes" in the config file like "uvx", "uv run", "npx", etc., and allow users to add more if they see fit?
-
-# Known Issues
-
-
 
 # Done
 
@@ -60,3 +48,11 @@ This also happens with uv, and presumably many other tools.
 The next big feature to implement is an interactive token picker with fzf. Pressing enter will always accept the token and exit the fzf picker. Pressing esc will always cancel without adding anything to the command line.
 
 But pressing Tab should insert the selected token, clear the fzf search, and continue the fzf picker inside the *same help screen.* Unless that option has an argument (required or optional), in which case insert both the option token and the argument placeholder, then exit and select the argument placeholder so the user can immediately type over it to replace. But if the selected token is a subcommand, then tab should accept it and then immediately bring up the next help picker for the new, one-level-deeper set of help options.
+
+## Better choice of which help output to use ✓
+
+Implemented: `GetHelp` now concurrently tries `--help`, `-h`, `<cmd> help [sub]`, and (for root-only commands) `man <cmd>`. Selects the result with a zero exit code and the most lines; falls back to most-lines among non-zero exits when nothing exits cleanly.
+
+## Graceful fallback when no help exists in the database ✓
+
+Implemented: `complete.FallbackPick` is called when `pick` finds no DB entry. It fetches the best help via `GetHelpWithLanguage`, colorizes via bat (`-l help` or `-l man`), and passes to fzf for search. On selection, `extractToken` scans the line for a long flag, short flag, angle-bracket placeholder, or bare lowercase subcommand word, and inserts the first match. Silent no-op when nothing is found.

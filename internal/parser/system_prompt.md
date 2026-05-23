@@ -11,6 +11,8 @@ Return only a JSON object — no prose, no markdown code fences. The object has 
 
 Alphabetically sort the keys of every object. Omit any token field whose value would be `false`, `null`, or `[]`, except for `name`, `type`, and `description`, which are always required.
 
+Emit tokens in the **same order they appear in the help text**. Do not sort or reorder the token array.
+
 ## Usage line
 
 Find the primary synopsis near the top of the help text — a line beginning with `Usage:`, `USAGE:`, or `usage:`. Strip that label and any surrounding whitespace to produce the synopsis string. If the synopsis continues on the next line(s) with indented text, append each continuation line (trimmed) separated by a single space. Omit the `usage` key entirely when no such line exists.

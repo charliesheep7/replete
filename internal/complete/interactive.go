@@ -75,7 +75,12 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 		usage := LookupUsage(prefix, database)
 		key, canonName, ok := pickOne(candidates, prefix, usage, opts)
 		if !ok {
-			return "", nil // cancelled
+			// Esc/cancel: if the user drilled into subcommands via Tab, preserve
+			// the accumulated prefix rather than discarding everything.
+			if prefix != base {
+				return prefix + tail, nil
+			}
+			return "", nil
 		}
 
 		tok := tokenByName(candidates, canonName)
