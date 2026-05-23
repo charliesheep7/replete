@@ -22,7 +22,9 @@ The canonical name exactly as typed on the command line.
 
 - For tokens with both short and long forms, the long form is canonical (`--verbose`, not `-v`)
 - Strip display-only annotations: a trailing `*` on a command name marks the default command and must be removed (`prompt*` → `prompt`)
-- Do not emit a token whose name matches the command used to produce the help text (supplied in the user message)
+- The user message begins with `Command: <invocation>` identifying the exact command whose help is being parsed. Do not emit a `command` token whose name matches any component of that invocation. For `Command: git clone`, neither `git` nor `clone` should appear as a command token.
+- Do not extract command tokens from `Examples:` sections. Lines like `pi remove npm:@foo/bar` are sample invocations, not subcommand declarations.
+- Alias invocation lines (e.g. `Alias: pi uninstall <source>`) show an alternative name for the whole command, not a subcommand of the current one. The words in such a line are not subcommands.
 
 ### `aliases`
 Other names for the same token, as an array. Typically the short form(s) of a flag or option (e.g. `["-v"]`).

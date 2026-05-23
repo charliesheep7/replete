@@ -57,17 +57,22 @@ func GetHelp(ctx context.Context, command string) (string, error) {
 }
 
 // ParseHelp sends help text to the LLM and returns the parsed tokens.
+// command is the full invocation used to produce the help text (e.g. "git clone");
+// it is included in the user message so the LLM can apply the rule about not
+// re-emitting tokens whose names match path components of that command.
 // The caller is responsible for capturing the help text via GetHelp first.
-func ParseHelp(ctx context.Context, client LLMClient, model, helpText string) (*ParseResult, error) {
+func ParseHelp(ctx context.Context, client LLMClient, model, command, helpText string) (*ParseResult, error) {
 	if strings.TrimSpace(helpText) == "" {
 		return nil, fmt.Errorf("empty help text")
 	}
+
+	userMsg := "Command: " + command + "\n\n" + helpText
 
 	resp, err := client.Completion(ctx, anyllm.CompletionParams{
 		Model: model,
 		Messages: []anyllm.Message{
 			{Role: anyllm.RoleSystem, Content: SystemPrompt},
-			{Role: anyllm.RoleUser, Content: helpText},
+			{Role: anyllm.RoleUser, Content: userMsg},
 		},
 	})
 	if err != nil {

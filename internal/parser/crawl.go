@@ -58,7 +58,7 @@ func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string
 		return nil, helpText, ctx.Err()
 	}
 
-	result, err := ParseHelp(ctx, c.Client, c.Model, helpText)
+	result, err := ParseHelp(ctx, c.Client, c.Model, command, helpText)
 	<-c.Sem
 
 	if err != nil {
@@ -103,9 +103,28 @@ func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token
 		return tokens, rawHelp, nil
 	}
 
+	// Build a set of all token names already in the command path so we can
+	// detect loops before they start. A subcommand whose name already appears
+	// in the path (e.g. "pi remove remove", "uv add add") would either produce
+	// identical help text or diverge into an unbounded tree — either way it's
+	// wrong and we skip it.
+	pathNames := make(map[string]bool)
+	for _, p := range strings.Fields(command) {
+		pathNames[p] = true
+	}
+
+	var validSubs []*Token
+	for _, tok := range subs {
+		if pathNames[tok.Name] {
+			fmt.Fprintf(os.Stderr, "  \033[33mSkipping\033[0m %s %s (loop detected)\n", command, tok.Name)
+			continue
+		}
+		validSubs = append(validSubs, tok)
+	}
+
 	if c.OnFound != nil {
-		names := make([]string, len(subs))
-		for i, s := range subs {
+		names := make([]string, len(validSubs))
+		for i, s := range validSubs {
 			names[i] = s.Name
 		}
 		c.OnFound(command, names)
@@ -120,7 +139,7 @@ func (c *Crawler) Crawl(ctx context.Context, command string, depth int) ([]Token
 	var mu sync.Mutex
 	var warnings []string
 
-	for _, tok := range subs {
+	for _, tok := range validSubs {
 		wg.Add(1)
 		go func(tok *Token) {
 			defer wg.Done()
