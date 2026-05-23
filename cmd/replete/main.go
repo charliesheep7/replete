@@ -422,7 +422,7 @@ environment variable or in ~/.config/replete/config.json.`,
 			case "zsh":
 				return shell.WriteZsh(os.Stdout, hotkey)
 			case "bash":
-				return fmt.Errorf("bash integration is not yet implemented")
+				return shell.WriteBash(os.Stdout, hotkey)
 			case "fish":
 				return fmt.Errorf("fish integration is not yet implemented")
 			default:
