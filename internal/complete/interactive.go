@@ -210,13 +210,14 @@ func tokenByName(tokens []parser.Token, name string) *parser.Token {
 var ansiRE = regexp.MustCompile(`\x1b\[[0-9;]*[a-zA-Z]`)
 
 // FallbackPick is called when the primary command has no entry in the database.
-// It fetches the best available help text for the command, displays it in a
-// read-only bat+fzf picker (no tab-drilling, no --expect), and extracts the
-// first flag, option, or subcommand from the selected line to insert into the
-// command buffer.
+// It fetches the best available help text for the command, displays it via
+// bat+fzf, and extracts the first flag, option, or subcommand from the selected
+// line to insert into the command buffer.
 //
-// An empty return means the user cancelled or nothing useful was found in the
-// selected line — the shell integration should leave the buffer unchanged.
+// Tab on a subcommand-like token drills deeper (re-fetches help for the
+// expanded command path), mirroring the behaviour of the regular Pick loop.
+// Esc preserves any subcommand prefix accumulated via Tab, or cancels entirely
+// if no drilling has occurred. An empty return leaves the buffer unchanged.
 func FallbackPick(ctx context.Context, line string, cursor int, opts PickOptions) (string, error) {
 	if cursor < 0 || cursor > len(line) {
 		cursor = len(line)
@@ -227,43 +228,10 @@ func FallbackPick(ctx context.Context, line string, cursor int, opts PickOptions
 		return "", nil
 	}
 
-	// Build the command string that corresponds to the current context.
+	// command grows as the user drills; prefix is its command-line counterpart.
 	command := spec.PrimaryCommand
 	if len(spec.SearchPath) > 0 {
 		command += " " + strings.Join(spec.SearchPath, " ")
-	}
-
-	text, lang, err := parser.GetHelpWithLanguage(ctx, command)
-	if err != nil || strings.TrimSpace(text) == "" {
-		return "", err
-	}
-
-	// Colorize through bat.
-	batArgs := append([]string{"-l", lang}, opts.BatOptions...)
-	batArgs = append(batArgs, "--color=always", "--paging=never", "--wrap=never")
-	batCmd := exec.Command("bat", batArgs...)
-	batCmd.Stdin = strings.NewReader(text)
-	colored, err := batCmd.Output()
-	if err != nil {
-		colored = []byte(text)
-	}
-
-	// Plain fzf search — no tab/enter protocol, just a selection.
-	fzfArgs := []string{"--ansi", "--prompt", command + " (help)> "}
-	fzfArgs = append(fzfArgs, opts.FzfOptions...)
-	fzfCmd := exec.Command("fzf", fzfArgs...)
-	fzfCmd.Stdin = bytes.NewReader(colored)
-	fzfCmd.Stderr = os.Stderr
-
-	out, err := fzfCmd.Output()
-	if err != nil {
-		return "", nil // user cancelled
-	}
-
-	selected := strings.TrimRight(string(out), "\n")
-	token := extractToken(selected)
-	if token == "" {
-		return "", nil
 	}
 
 	head := line[:cursor]
@@ -274,7 +242,64 @@ func FallbackPick(ctx context.Context, line string, cursor int, opts PickOptions
 	if !strings.HasSuffix(head, " ") {
 		head += " "
 	}
-	return head + token + " " + tail, nil
+	base := head
+	prefix := head
+
+	for {
+		text, lang, err := parser.GetHelpWithLanguage(ctx, command)
+		if err != nil || strings.TrimSpace(text) == "" {
+			// Can't get help at this level; return whatever was accumulated.
+			if prefix != base {
+				return prefix + tail, nil
+			}
+			return "", err
+		}
+
+		// Colorize through bat.
+		batArgs := append([]string{"-l", lang}, opts.BatOptions...)
+		batArgs = append(batArgs, "--color=always", "--paging=never", "--wrap=never")
+		batCmd := exec.Command("bat", batArgs...)
+		batCmd.Stdin = strings.NewReader(text)
+		colored, err := batCmd.Output()
+		if err != nil {
+			colored = []byte(text)
+		}
+
+		fzfArgs := []string{"--ansi", "--expect=tab,enter", "--prompt", command + " (help)> "}
+		fzfArgs = append(fzfArgs, opts.FzfOptions...)
+		fzfCmd := exec.Command("fzf", fzfArgs...)
+		fzfCmd.Stdin = bytes.NewReader(colored)
+		fzfCmd.Stderr = os.Stderr
+
+		out, err := fzfCmd.Output()
+		if err != nil {
+			// User cancelled; preserve any accumulated subcommand prefix.
+			if prefix != base {
+				return prefix + tail, nil
+			}
+			return "", nil
+		}
+
+		rawLines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
+		if len(rawLines) < 2 {
+			return "", nil
+		}
+		key := strings.TrimSpace(rawLines[0])
+		token := extractToken(rawLines[1])
+		if token == "" {
+			return "", nil
+		}
+
+		// Tab on a bare subcommand word: drill one level deeper.
+		if key == "tab" && isSubcmdToken(token) {
+			command += " " + token
+			prefix += token + " "
+			continue
+		}
+
+		// Enter (or Tab on a flag/option/placeholder): accept and finish.
+		return prefix + token + " " + tail, nil
+	}
 }
 
 // extractToken scans a raw help-text line (possibly containing ANSI codes) and
