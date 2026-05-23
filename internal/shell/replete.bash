@@ -47,3 +47,4 @@ _replete_widget() {
 }
 
 bind -x '"{{.Hotkey}}": _replete_widget'
+
