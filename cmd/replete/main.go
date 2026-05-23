@@ -535,11 +535,13 @@ can fall back to its native help binding instead.`,
 						BatOptions: config.BatOptions(cfg),
 					}
 					result, err := complete.FallbackPick(cmd.Context(), args[0], cursorPos, opts)
-					if err != nil || result == "" {
-						os.Exit(2)
+					if err != nil {
+						os.Exit(2) // help unavailable → shell falls back to run-help
 					}
-					fmt.Println(result)
-					return nil
+					if result != "" {
+						fmt.Println(result)
+					}
+					return nil // cancelled or no token found → exit 0, shell does nothing
 				}
 			}
 
