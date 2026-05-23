@@ -3,6 +3,9 @@
 # To activate, add to your .bashrc:
 #   eval "$(replete init)"
 
+# bind only works in interactive shells; bail out silently otherwise.
+[[ $- == *i* ]] || return
+
 _replete_widget() {
   [[ -z "$READLINE_LINE" ]] && return
 
@@ -46,5 +49,8 @@ _replete_widget() {
   fi
 }
 
-bind -x '"{{.Hotkey}}": _replete_widget'
+# Bind explicitly into the emacs and vi-insert keymaps so the binding works
+# regardless of which readline editing mode the user has set.
+bind -m emacs -x '"{{.Hotkey}}": _replete_widget'
+bind -m vi-insert -x '"{{.Hotkey}}": _replete_widget'
 
