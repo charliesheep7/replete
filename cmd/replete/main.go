@@ -120,6 +120,7 @@ help — with no LLM calls at completion time.`,
 		newListCmd(),
 		newParseCmd(),
 		newPickCmd(),
+		newRemoveCmd(),
 	)
 
 	return root
@@ -282,6 +283,65 @@ func spliceToken(tokens []parser.Token, path []string, replacement parser.Token)
 		return append(tokens, replacement)
 	}
 	return tokens
+}
+
+// removeToken deletes the token at path within tokens. Returns the modified
+// slice and true if the token was found and removed.
+func removeToken(tokens []parser.Token, path []string) ([]parser.Token, bool) {
+	if len(path) == 0 {
+		return tokens, false
+	}
+	for i := range tokens {
+		if tokens[i].Name == path[0] {
+			if len(path) == 1 {
+				return append(tokens[:i], tokens[i+1:]...), true
+			}
+			sub, found := removeToken(tokens[i].Tokens, path[1:])
+			tokens[i].Tokens = sub
+			return tokens, found
+		}
+	}
+	return tokens, false
+}
+
+func newRemoveCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "remove <command>",
+		Short: "Remove a command or subcommand from the database",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			parts := strings.Fields(args[0])
+			primaryCmd := parts[0]
+
+			database, err := db.Read()
+			if err != nil {
+				return err
+			}
+
+			if _, ok := database.Apps[primaryCmd]; !ok {
+				return fmt.Errorf("%q is not in the database", primaryCmd)
+			}
+
+			if len(parts) == 1 {
+				delete(database.Apps, primaryCmd)
+				fmt.Fprintf(os.Stderr, "  %sRemoved%s %s%s%s\n",
+					cGreen, cReset, cBold, primaryCmd, cReset)
+			} else {
+				subPath := parts[1:]
+				entry := database.Apps[primaryCmd]
+				newTokens, found := removeToken(entry.Tokens, subPath)
+				if !found {
+					return fmt.Errorf("%q not found under %s", strings.Join(subPath, " "), primaryCmd)
+				}
+				entry.Tokens = newTokens
+				entry.UpdatedAt = time.Now().UTC()
+				fmt.Fprintf(os.Stderr, "  %sRemoved%s %s%s %s%s\n",
+					cGreen, cReset, cBold, primaryCmd, strings.Join(subPath, " "), cReset)
+			}
+
+			return db.Write(database)
+		},
+	}
 }
 
 func newCompleteCmd() *cobra.Command {
