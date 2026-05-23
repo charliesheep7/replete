@@ -2,6 +2,7 @@ package complete
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"strings"
@@ -97,6 +98,13 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 		}
 
 		// Enter, or Tab on a flag/option/argument: accept and finish.
+		// When the token takes a required argument, append a placeholder and
+		// return selection offsets so the shell widget can highlight it.
+		suf, selStart, selEnd := placeholderSuffix(prefix, insertName, tok)
+		if selEnd > selStart {
+			return fmt.Sprintf("%s\nSELECT:%d:%d",
+				prefix+insertName+suf+" "+tail, selStart, selEnd), nil
+		}
 		return prefix + insertName + " " + tail, nil
 	}
 }
@@ -188,4 +196,38 @@ func tokenByName(tokens []parser.Token, name string) *parser.Token {
 		}
 	}
 	return nil
+}
+
+// placeholderSuffix returns the text to append after insertName and the
+// absolute byte-offset range [selStart, selEnd) of the first placeholder
+// within the line prefix+insertName+suffix. selStart == selEnd means no
+// placeholder (flag, command, option with only optional args, or nil token).
+func placeholderSuffix(prefix, insertName string, tok *parser.Token) (suffix string, selStart, selEnd int) {
+	if tok == nil {
+		return "", 0, 0
+	}
+	base := len(prefix) + len(insertName)
+	switch tok.Type {
+	case "argument":
+		// tok.Name is the placeholder as stored in the DB — bare (e.g. "ALIAS")
+		// or pre-bracketed (e.g. "[FILE]..."). insertName == tok.Name for
+		// arguments since they never have aliases. Select the whole thing.
+		return "", len(prefix), base
+	case "option":
+		for _, arg := range tok.Arguments {
+			if !arg.Required {
+				continue
+			}
+			name := "<" + arg.Name + ">"
+			sep := " "
+			if arg.Separator == "=" {
+				sep = "="
+			} else if arg.Separator == "concat" {
+				sep = ""
+			}
+			start := base + len(sep)
+			return sep + name, start, start + len(name)
+		}
+	}
+	return "", 0, 0
 }

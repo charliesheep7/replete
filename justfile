@@ -1,3 +1,5 @@
+set shell := ["zsh", "-uc"]
+
 alias b := build
 
 build:

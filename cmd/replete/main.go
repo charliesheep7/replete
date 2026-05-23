@@ -411,6 +411,17 @@ can fall back to its native help binding instead.`,
 				return err
 			}
 
+			if flagVerbose {
+				fmt.Fprintf(os.Stderr, "[replete] parsed spec: primary=%q searchPath=%v exit=%v\n",
+					spec.PrimaryCommand, spec.SearchPath, spec.Exit)
+				if entry, ok := database.Apps[spec.PrimaryCommand]; ok {
+					fmt.Fprintf(os.Stderr, "[replete] db entry usage: %q\n", entry.Usage)
+				} else {
+					fmt.Fprintf(os.Stderr, "[replete] db entry: not found\n")
+				}
+				fmt.Fprintf(os.Stderr, "[replete] fzf_options: %v\n", config.FzfOptions(cfg))
+			}
+
 			result, err := complete.Pick(args[0], cursorPos, database, complete.PickOptions{
 				Separator:  config.FzfSeparator(cfg),
 				FzfOptions: config.FzfOptions(cfg),
