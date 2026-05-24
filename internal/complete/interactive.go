@@ -27,6 +27,9 @@ type PickOptions struct {
 	FzfOptions []string
 	// BatOptions are extra arguments passed to bat (e.g. --language, --style).
 	BatOptions []string
+	// NoPlaceholder suppresses argument placeholder insertion and SELECT:
+	// metadata. Use this for shells that cannot highlight a region (bash, fish).
+	NoPlaceholder bool
 }
 
 // Pick runs an interactive fzf-driven completion loop over the command line in
@@ -108,10 +111,12 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 		// Enter, or Tab on a flag/option/argument: accept and finish.
 		// When the token takes a required argument, append a placeholder and
 		// return selection offsets so the shell widget can highlight it.
-		suf, selStart, selEnd := placeholderSuffix(prefix, insertName, tok)
-		if selEnd > selStart {
-			return fmt.Sprintf("%s\nSELECT:%d:%d",
-				prefix+insertName+suf+" "+tail, selStart, selEnd), nil
+		if !opts.NoPlaceholder {
+			suf, selStart, selEnd := placeholderSuffix(prefix, insertName, tok)
+			if selEnd > selStart {
+				return fmt.Sprintf("%s\nSELECT:%d:%d",
+					prefix+insertName+suf+" "+tail, selStart, selEnd), nil
+			}
 		}
 		return prefix + insertName + " " + tail, nil
 	}

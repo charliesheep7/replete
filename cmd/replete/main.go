@@ -401,11 +401,17 @@ func newInitCmd() *cobra.Command {
 		Use:   "init",
 		Short: "Output shell integration script (add to your shell rc file)",
 		Long: `Output a shell integration script that binds replete's interactive help picker
-to a hotkey. Auto-detects your shell from $SHELL, or use --zsh/--bash/--fish
+to a hotkey. Auto-detects your shell from $SHELL, or use --zsh/--bash/--fish/--pwsh
 to override.
 
-  # Add to your .zshrc or .bashrc:
+  # zsh / bash — add to .zshrc / .bashrc:
   eval "$(replete init)"
+
+  # fish — add to config.fish:
+  replete init | source
+
+  # PowerShell — add to $PROFILE:
+  Invoke-Expression (& replete init)
 
 The hotkey defaults to alt-h and can be changed via the REPLETE_HOTKEY
 environment variable or in ~/.config/replete/config.json.
@@ -427,9 +433,11 @@ install a newer version with: brew install bash`,
 			case "bash":
 				return shell.WriteBash(os.Stdout, hotkey)
 			case "fish":
-				return fmt.Errorf("fish integration is not yet implemented")
+				return shell.WriteFish(os.Stdout, hotkey)
+			case "pwsh":
+				return shell.WritePwsh(os.Stdout, hotkey)
 			default:
-				return fmt.Errorf("unsupported shell %q; use --zsh, --bash, or --fish", detectShell(cmd))
+				return fmt.Errorf("unsupported shell %q; use --zsh, --bash, --fish, or --pwsh", detectShell(cmd))
 			}
 		},
 	}
@@ -437,6 +445,7 @@ install a newer version with: brew install bash`,
 	c.Flags().Bool("zsh", false, "emit zsh integration script")
 	c.Flags().Bool("bash", false, "emit bash integration script")
 	c.Flags().Bool("fish", false, "emit fish integration script")
+	c.Flags().Bool("pwsh", false, "emit PowerShell integration script")
 
 	return c
 }
@@ -450,6 +459,9 @@ func detectShell(cmd *cobra.Command) string {
 	}
 	if v, _ := cmd.Flags().GetBool("fish"); v {
 		return "fish"
+	}
+	if v, _ := cmd.Flags().GetBool("pwsh"); v {
+		return "pwsh"
 	}
 	return filepath.Base(os.Getenv("SHELL"))
 }
@@ -504,6 +516,7 @@ func newParseCmd() *cobra.Command {
 
 func newPickCmd() *cobra.Command {
 	var cursorPos int
+	var noPlaceholder bool
 
 	c := &cobra.Command{
 		Use:   "pick <line>",
@@ -533,9 +546,10 @@ can fall back to its native help binding instead.`,
 				if _, ok := database.Apps[spec.PrimaryCommand]; !ok {
 					// No DB entry: show raw help through bat+fzf and extract a token.
 					opts := complete.PickOptions{
-						Separator:  config.FzfSeparator(cfg),
-						FzfOptions: config.FzfOptions(cfg),
-						BatOptions: config.BatOptions(cfg),
+						Separator:     config.FzfSeparator(cfg),
+						FzfOptions:    config.FzfOptions(cfg),
+						BatOptions:    config.BatOptions(cfg),
+						NoPlaceholder: noPlaceholder,
 					}
 					result, err := complete.FallbackPick(cmd.Context(), args[0], cursorPos, opts)
 					if err != nil {
@@ -560,9 +574,10 @@ can fall back to its native help binding instead.`,
 			}
 
 			result, err := complete.Pick(args[0], cursorPos, database, complete.PickOptions{
-				Separator:  config.FzfSeparator(cfg),
-				FzfOptions: config.FzfOptions(cfg),
-				BatOptions: config.BatOptions(cfg),
+				Separator:     config.FzfSeparator(cfg),
+				FzfOptions:    config.FzfOptions(cfg),
+				BatOptions:    config.BatOptions(cfg),
+				NoPlaceholder: noPlaceholder,
 			})
 			if err != nil {
 				return err
@@ -575,5 +590,6 @@ can fall back to its native help binding instead.`,
 	}
 
 	c.Flags().IntVar(&cursorPos, "cursor-position", -1, "cursor position within the line (-1 = end of line)")
+	c.Flags().BoolVar(&noPlaceholder, "no-placeholder", false, "omit argument placeholders (for shells without region-select support)")
 	return c
 }

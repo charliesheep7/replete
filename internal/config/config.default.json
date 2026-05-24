@@ -9,7 +9,11 @@
     "--header", "Enter: accept   Tab: pick and drill down   Esc: cancel",
     "--header-first",
     "--info=inline-right",
-    "--scheme=path"
+    "--scheme=path",
+    "--tiebreak=begin",
+    "--cycle",
+    "--highlight-line",
+    "--freeze"
   ],
   "bat_options": [
     "--language", "help",

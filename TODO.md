@@ -1,17 +1,5 @@
 # Work to Do
 
-## Preserve sort order of original help text in the db and the fzf picker ✓
-
-Implemented: added "Emit tokens in the same order they appear in the help text" to the system prompt. JSON arrays already preserve insertion order through the Go parser; the LLM was the only thing that could reorder.
-
-## Make `replete add` additive by default instead of destructive ✓
-
-Implemented: when an entry already exists and the command is multi-part (e.g. `pip install`), `add` now splices only the targeted subcommand token into the existing entry, leaving sibling subcommands intact. Single-word adds still replace the whole root entry. `--replace` flag restores the old destructive behavior.
-
-## Make 'Esc' preserve the tokens accumulated so far ✓
-
-Implemented: in `Pick`, if the user has drilled into subcommands via Tab before pressing Esc, the accumulated subcommand prefix is returned rather than discarding everything. Esc with no prior Tab-drills still cancels (returns empty).
-
 ## Support 'runner'-style commands like 'uvx ruff' or 'npx prettier'
 
 Some commands are "runners" where the first part of the command string cannot be considered a "root" of the second part in the typical sense. This is a challenging pattern for this tool, and will take some design work to support.
@@ -56,3 +44,15 @@ Implemented: `GetHelp` now concurrently tries `--help`, `-h`, `<cmd> help [sub]`
 ## Graceful fallback when no help exists in the database ✓
 
 Implemented: `complete.FallbackPick` is called when `pick` finds no DB entry. It fetches the best help via `GetHelpWithLanguage`, colorizes via bat (`-l help` or `-l man`), and passes to fzf for search. On selection, `extractToken` scans the line for a long flag, short flag, angle-bracket placeholder, or bare lowercase subcommand word, and inserts the first match. Silent no-op when nothing is found.
+
+## Preserve sort order of original help text in the db and the fzf picker ✓
+
+Implemented: added "Emit tokens in the same order they appear in the help text" to the system prompt. JSON arrays already preserve insertion order through the Go parser; the LLM was the only thing that could reorder.
+
+## Make `replete add` additive by default instead of destructive ✓
+
+Implemented: when an entry already exists and the command is multi-part (e.g. `pip install`), `add` now splices only the targeted subcommand token into the existing entry, leaving sibling subcommands intact. Single-word adds still replace the whole root entry. `--replace` flag restores the old destructive behavior.
+
+## Make 'Esc' preserve the tokens accumulated so far ✓
+
+Implemented: in `Pick`, if the user has drilled into subcommands via Tab before pressing Esc, the accumulated subcommand prefix is returned rather than discarding everything. Esc with no prior Tab-drills still cancels (returns empty).

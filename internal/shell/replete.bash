@@ -22,7 +22,7 @@ _replete_widget() {
   # the form SELECT:start:end is appended so the widget can position the cursor
   # at the placeholder for immediate replacement.
   local result
-  result=$(replete pick "$READLINE_LINE" --cursor-position "$READLINE_POINT" </dev/tty)
+  result=$(replete pick "$READLINE_LINE" --cursor-position "$READLINE_POINT" --no-placeholder </dev/tty)
   local ret=$?
 
   # Exit code 2 means replete could not find any help text. Queue a man
