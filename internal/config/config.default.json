@@ -6,7 +6,7 @@
   "fzf_separator": "  ",
   "fzf_options": [
     "--reverse",
-    "--header", "Enter: accept   Tab: pick and drill down   Esc: cancel",
+    "--header", "ENTER to accept, TAB to pick and drill down, ESC to exit",
     "--header-first",
     "--info=inline-right",
     "--scheme=path",
