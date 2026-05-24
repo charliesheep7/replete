@@ -1,14 +1,14 @@
 # Work to Do
 
-## Fix the test design so they are easier to read
+## Make the width of manpages configurable (enhancement)
 
-The tests are hard to read because you have to jump from the YAML files to the associated JSON file for each test case inside the YAML. Awkward. Let's consider different ways to structure these tests that are more friendly to a human reader.
+manpages are being piped to bat at 80 chars wide. Most users won't want that. We can control it in the shell with `MANWIDTH=$(tput cols)`, but can we do the equivalent in replete?
 
-## Sometimes an extra space is inserted at the end of an accumulated token string
+## Sometimes an extra space is inserted at the end of an accumulated token string (bug)
 
 Sometimes you'll pick a token or two or three and an extra space will wind up at the end: `bat <replete>` -> pick the `-p, --plain` item -> `bat -p  `. Not a big deal, but a bit annoying.
 
-## Make the dynamic fallback behaviors even more robust
+## Make the dynamic fallback behaviors even more robust (enhancement)
 
 In 'fallback' mode (i.e., sending full unparsed help text to fzf), it would be great if we could parse more cases dynamically and insert them correctly to the command line. We should be able to handle at least these correctly, with the same "select placeholder after insertion" behavior as full mode:
 
@@ -20,23 +20,47 @@ In 'fallback' mode (i.e., sending full unparsed help text to fzf), it would be g
 
 This might be hard though. Lots of regex, most likely.
 
-## Add a key binding to use fallback or "manpage" mode even if help is in the database
+## Add a second key binding to use fallback or "manpage" mode even if help is in the database (enhancement)
 
 It would be useful to give users a way to view and pick help from the full man page even if they have added more compact help to the database. Maybe add another key binding (configurable, default alt+shift+h) for that. The priority there would be `man <cmd>`, then `<app or subcommand> --help`, then `<app> help <subcommand>`. Use first one that doesn't error.
 
-## Do a design and code review
-
-Review everything, consider improvements to design and implementation.
-
-## Test in Windows: bash and pwsh and PowerShell
+## Test in Windows: bash and pwsh and PowerShell (enhancement)
 
 I'm not sure it will work with old Windows PowerShell, but will test.
 
-## Support 'runner'-style commands like 'uvx ruff' or 'npx prettier'
+## Do a design and code review (design)
+
+Review everything, consider improvements to design and implementation.
+
+## Support 'runner'-style commands like 'uvx ruff' or 'npx prettier' (enhancement)
 
 Some commands are "runners" where the first part of the command string cannot be considered a "root" of the second part in the typical sense. This is a challenging pattern for this tool, and will take some design work to support.
 
 Take 'uvx', 'npx', 'uv run', etc. Those can't be treated the same way as "uv add" or "npm install": what comes after them produces a completely different help tree. How can we solve this, so that a user can type `uvx ruff<alt-h>`, and get help for ruff if they've added ruff? Maybe make this configurable, with a default set of "special prefixes" in the config file like "uvx", "uv run", "npx", etc., and allow users to add more if they see fit?
+
+## Semantic understanding of the command line so that replete can be activated in more places (enhancement)
+
+Currently, it's very easy to type something that disables replete for the rest of the command line: take `uv --directory .. ` or `git -C src `, for example. If replete is activated at the end of these strings, it *should* bring up all the root-level help, but it doesn't bring up anything because the argument values `..` and `src` screw up the logic.
+
+This would probably require integrating an AST of some kind, which might be further than we want to go. But let's examine our options. 
+
+## Add `replete update` to update its help database (enhancement)
+
+The help text for apps and commands often changes as apps are updated. When the user runs `replete update`, repeat will run through its database of saved help and check the version of each app against the one currently installed. For each one finds where the version of the database is older than the current version, it will reparse the help and update the entry.
+
+If the user runs `replete update uv`, then it will update only uv. And so on with `replete update 'uv add'`.
+
+## Make `replete update` more intelligent and aware of whether help text has chnaged or not (enhancement)
+
+It's a waste of money to make LLM calls to update the replete's help entries for help text that has not changed since the last time it was parsed. It's easy to avoid doing this if we just store the raw help text that we parsed, so we can compare it against the new help text when `replete update` is run. But we can't store that help text in our db.json file. What could we do instead? Is this the point at which we might want to switch to a SQLite database?
+
+## Broaden the scope of tested apps and create more unit tests based on findings (enhancement)
+
+We'll surely find cases that our current prompting strategy isn't good at handling as we test with more apps. Add focused unit tests for those cases as we find them.
+
+## Add `replete self update` to update replete (enhancement)
+
+There is not currently a way to do this, of course, but in time we'll support in-place updates.
 
 # Done
 

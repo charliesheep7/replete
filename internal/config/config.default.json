@@ -10,7 +10,6 @@
     "--info=inline-right",
     "--scheme=path",
     "--tiebreak=begin",
-    "--cycle",
     "--highlight-line",
     "--freeze-left=1"
   ],
