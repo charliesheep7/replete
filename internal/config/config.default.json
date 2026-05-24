@@ -1,19 +1,18 @@
 {
   "hotkey": "alt-h",
   "model": "~openai/gpt-mini-latest",
-  "throttle_limit": 5,
-  "depth": 5,
+  "throttle_limit": -1,
+  "depth": -1,
   "fzf_separator": "  ",
   "fzf_options": [
     "--reverse",
     "--header", "ENTER to accept, TAB to pick and drill down, ESC to exit",
-    "--header-first",
     "--info=inline-right",
     "--scheme=path",
     "--tiebreak=begin",
     "--cycle",
     "--highlight-line",
-    "--freeze"
+    "--freeze-left=1"
   ],
   "bat_options": [
     "--language", "help",
