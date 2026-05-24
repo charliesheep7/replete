@@ -1,5 +1,37 @@
 # Work to Do
 
+## Fix the test design so they are easier to read
+
+The tests are hard to read because you have to jump from the YAML files to the associated JSON file for each test case inside the YAML. Awkward. Let's consider different ways to structure these tests that are more friendly to a human reader.
+
+## Sometimes an extra space is inserted at the end of an accumulated token string
+
+Sometimes you'll pick a token or two or three and an extra space will wind up at the end: `bat <replete>` -> pick the `-p, --plain` item -> `bat -p  `. Not a big deal, but a bit annoying.
+
+## Make the dynamic fallback behaviors even more robust
+
+In 'fallback' mode (i.e., sending full unparsed help text to fzf), it would be great if we could parse more cases dynamically and insert them correctly to the command line. We should be able to handle at least these correctly, with the same "select placeholder after insertion" behavior as full mode:
+
+--literal                Do not normalize latin script letters
+--tail=NUM 
+-d, --delimiter=STR      Field delimiter regex (default: AWK-style)
++s, --no-sort            Do not sort the result
+--accept-nth=N[,..]      Define which fields to print on accept
+
+This might be hard though. Lots of regex, most likely.
+
+## Add a key binding to use fallback or "manpage" mode even if help is in the database
+
+It would be useful to give users a way to view and pick help from the full man page even if they have added more compact help to the database. Maybe add another key binding (configurable, default alt+shift+h) for that. The priority there would be `man <cmd>`, then `<app or subcommand> --help`, then `<app> help <subcommand>`. Use first one that doesn't error.
+
+## Do a design and code review
+
+Review everything, consider improvements to design and implementation.
+
+## Test in Windows: bash and pwsh and PowerShell
+
+I'm not sure it will work with old Windows PowerShell, but will test.
+
 ## Support 'runner'-style commands like 'uvx ruff' or 'npx prettier'
 
 Some commands are "runners" where the first part of the command string cannot be considered a "root" of the second part in the typical sense. This is a challenging pattern for this tool, and will take some design work to support.
