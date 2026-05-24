@@ -8,6 +8,10 @@ Take 'uvx', 'npx', 'uv run', etc. Those can't be treated the same way as "uv add
 
 # Done
 
+## Use fzf again to let user pick from a list of enumerated argument values ✓
+
+Implemented: in `Pick`, after the user selects a token whose first required argument has a non-empty `values` list in the DB, a second fzf runs over those values and splices the chosen one in directly (e.g. `fzf --scheme=path`). Esc in the value picker falls through to the normal `<NAME>` placeholder behavior, so the feature never traps the user. Reads `arg.Values` straight off the already-parsed `parser.Token` — no help-text scraping.
+
 ## Fix runaway parse/add chains
 
 We get into runaway parser situations with many apps, including "pi". This is often caused by aliases, often caused by the way that subcommands are indicated in the help text. We probably need to update the system prompt to guard against this (look for aliases and don't treat aliases as subcommands), and also have a default maxDepth configured to 5.

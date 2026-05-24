@@ -108,6 +108,20 @@ func Pick(line string, cursor int, database *db.Database, opts PickOptions) (str
 			insertName = tok.Aliases[0]
 		}
 
+		// If the selected token's first required argument has a constrained
+		// set of accepted values, run a second fzf over those values and
+		// splice the chosen one in directly — no placeholder needed.
+		// Esc/cancel falls through to the normal placeholder path below.
+		if arg, sep, ok := enumArg(tok); ok {
+			head := prefix + insertName + sep
+			if val, picked := pickEnumValue(arg.Values, head+"> ", insertName, opts); picked {
+				if tok.Type == "argument" {
+					return prefix + val + " " + tail, nil
+				}
+				return head + val + " " + tail, nil
+			}
+		}
+
 		// Enter, or Tab on a flag/option/argument: accept and finish.
 		// When the token takes a required argument, append a placeholder and
 		// return selection offsets so the shell widget can highlight it.
@@ -367,6 +381,76 @@ func isSubcmdToken(s string) bool {
 		}
 	}
 	return true
+}
+
+// enumArg returns the first argument of tok that has a non-empty enumerated
+// Values list, together with the separator string used to attach it to the
+// preceding token name. ok is false when no such argument exists.
+//
+// For options, the separator follows the same rules as placeholderSuffix
+// (space / "=" / concat). For positional arguments, the value replaces the
+// placeholder entirely, so the separator is empty.
+func enumArg(tok *parser.Token) (arg parser.Argument, sep string, ok bool) {
+	if tok == nil {
+		return parser.Argument{}, "", false
+	}
+	switch tok.Type {
+	case "option":
+		for _, a := range tok.Arguments {
+			if !a.Required || len(a.Values) == 0 {
+				continue
+			}
+			sep = " "
+			if a.Separator == "=" {
+				sep = "="
+			} else if a.Separator == "concat" {
+				sep = ""
+			}
+			return a, sep, true
+		}
+	case "argument":
+		for _, a := range tok.Arguments {
+			if len(a.Values) == 0 {
+				continue
+			}
+			return a, "", true
+		}
+	}
+	return parser.Argument{}, "", false
+}
+
+// pickEnumValue runs fzf over a constrained set of argument values and returns
+// the user's choice. ok is false on cancel (Esc/Ctrl-C) or fzf failure. The
+// list is plain text — no bat colorization. Both Tab and Enter accept the
+// highlighted value; the fzf header names the token whose value is being
+// chosen, and is rendered below the prompt (fzf's default).
+func pickEnumValue(values []string, prompt, tokenName string, opts PickOptions) (value string, ok bool) {
+	if len(values) == 0 {
+		return "", false
+	}
+	args := []string{"--ansi", "--expect=tab,enter", "--prompt", prompt}
+	args = append(args, opts.FzfOptions...)
+	args = append(args, "--header", "Select value for "+tokenName+":")
+
+	cmd := exec.Command("fzf", args...)
+	cmd.Stdin = strings.NewReader(strings.Join(values, "\n") + "\n")
+	cmd.Stderr = os.Stderr
+
+	out, err := cmd.Output()
+	if err != nil {
+		return "", false
+	}
+	// With --expect, fzf prints the pressed key on line 1 and the selection
+	// on line 2. We accept either tab or enter, so the key is informational.
+	lines := strings.SplitN(strings.TrimRight(string(out), "\n"), "\n", 2)
+	if len(lines) < 2 {
+		return "", false
+	}
+	value = strings.TrimSpace(lines[1])
+	if value == "" {
+		return "", false
+	}
+	return value, true
 }
 
 // placeholderSuffix returns the text to append after insertName and the
