@@ -14,6 +14,11 @@ type Crawler struct {
 	Model  string
 	Sem    chan struct{} // limits concurrent LLM calls
 
+	// HelpForms is the ordered help-form precedence used to fetch help text
+	// (e.g. ["--help", "-h", "help", "man"]). Empty means use the package
+	// default order.
+	HelpForms []string
+
 	// ResolvedModel is the actual model name returned by the API on the
 	// first successful parse. It is set once and safe to read after
 	// BuildTree/Crawl returns.
@@ -41,7 +46,7 @@ func (c *Crawler) ResolvedModel() string {
 // sends it to the LLM (under the semaphore), and fires OnSaved.
 // Returns the parsed tokens, the raw help text, and the usage synopsis.
 func (c *Crawler) parseOne(ctx context.Context, command string) ([]Token, string, string, error) {
-	helpText, err := GetHelp(ctx, command)
+	helpText, err := GetHelp(ctx, command, c.HelpForms)
 	if err != nil {
 		return nil, "", "", fmt.Errorf("getting help for %q: %w", command, err)
 	}

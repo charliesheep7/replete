@@ -27,6 +27,9 @@ type PickOptions struct {
 	FzfOptions []string
 	// BatOptions are extra arguments passed to bat (e.g. --language, --style).
 	BatOptions []string
+	// HelpForms is the ordered help-form precedence used by the live fallback
+	// picker to fetch help text. Empty means use the package default order.
+	HelpForms []string
 	// NoPlaceholder suppresses argument placeholder insertion and SELECT:
 	// metadata. Use this for shells that cannot highlight a region (bash, fish).
 	NoPlaceholder bool
@@ -265,7 +268,7 @@ func FallbackPick(ctx context.Context, line string, cursor int, opts PickOptions
 	prefix := head
 
 	for {
-		text, lang, err := parser.GetHelpWithLanguage(ctx, command)
+		text, lang, err := parser.GetHelpWithLanguage(ctx, command, opts.HelpForms)
 		if err != nil || strings.TrimSpace(text) == "" {
 			// Can't get help at this level; return whatever was accumulated.
 			if prefix != base {

@@ -16,5 +16,9 @@
   "bat_options": [
     "--language", "help",
     "--style", "plain"
-  ]
+  ],
+  "help": {
+    "parsed": ["--help", "help", "man"],
+    "instant": ["--help", "help", "man"]
+  }
 }

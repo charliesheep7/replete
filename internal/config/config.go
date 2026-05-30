@@ -14,13 +14,24 @@ var defaultConfigJSON []byte
 
 // Config holds user-configurable settings.
 type Config struct {
-	Hotkey        string   `json:"hotkey"`
-	Model         string   `json:"model"`
-	ThrottleLimit int      `json:"throttle_limit,omitempty"`
-	Depth         *int     `json:"depth,omitempty"`
-	FzfSeparator  string   `json:"fzf_separator"`
-	FzfOptions    []string `json:"fzf_options"`
-	BatOptions    []string `json:"bat_options"`
+	Hotkey        string      `json:"hotkey"`
+	Model         string      `json:"model"`
+	ThrottleLimit int         `json:"throttle_limit,omitempty"`
+	Depth         *int        `json:"depth,omitempty"`
+	FzfSeparator  string      `json:"fzf_separator"`
+	FzfOptions    []string    `json:"fzf_options"`
+	BatOptions    []string    `json:"bat_options"`
+	Help          *HelpConfig `json:"help,omitempty"`
+}
+
+// HelpConfig holds the ordered precedence of help forms to try when fetching a
+// command's help text. Each entry is one of the recognized forms ("--help",
+// "-h", "help", "man"); replete tries them in order and uses the first that
+// works. Parsed controls the LLM-fed crawl flow; Instant controls the live
+// fallback picker.
+type HelpConfig struct {
+	Parsed  []string `json:"parsed"`
+	Instant []string `json:"instant"`
 }
 
 // Path returns the XDG-compliant path to the user's config file.
@@ -125,6 +136,24 @@ func ThrottleLimit(cfg *Config) int {
 		return Default().ThrottleLimit
 	}
 	return cfg.ThrottleLimit
+}
+
+// HelpParsed returns the ordered help-form precedence for the LLM crawl flow,
+// falling back to the built-in default if the config omits it.
+func HelpParsed(cfg *Config) []string {
+	if cfg.Help == nil || len(cfg.Help.Parsed) == 0 {
+		return Default().Help.Parsed
+	}
+	return cfg.Help.Parsed
+}
+
+// HelpInstant returns the ordered help-form precedence for the live fallback
+// picker, falling back to the built-in default if the config omits it.
+func HelpInstant(cfg *Config) []string {
+	if cfg.Help == nil || len(cfg.Help.Instant) == 0 {
+		return Default().Help.Instant
+	}
+	return cfg.Help.Instant
 }
 
 // Depth returns the default subcommand crawl depth, falling back to the

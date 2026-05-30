@@ -3,8 +3,8 @@ package parser
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	_ "embed"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -63,44 +63,65 @@ var privilegeEscalators = map[string]bool{
 	"sudo": true, "doas": true, "pkexec": true,
 }
 
-// helpStrategies returns the ordered set of strategies to try for command.
-// For a single-word command (e.g. "git") this includes a man-page attempt;
-// for multi-part commands (e.g. "git clone") it does not, since man pages
-// for subcommands are rarely well-formed and add noise.
-func helpStrategies(command string) []helpStrategy {
+// strategyForForm builds the help strategy for one configured help form given
+// the command path parts. It returns ok=false when the form is unknown or does
+// not apply at this command level (e.g. "man" for a subcommand).
+func strategyForForm(form string, parts []string) (helpStrategy, bool) {
+	switch form {
+	case "--help", "-h":
+		return helpStrategy{args: append(append([]string{}, parts...), form), language: "help"}, true
+	case "help":
+		// "<cmd> help <sub...>" — only meaningful when there is a subcommand to
+		// ask about; without one, "<cmd> help" is often interpreted as running a
+		// command named "help" (e.g. sudo would try to execute help as root).
+		if len(parts) < 2 {
+			return helpStrategy{}, false
+		}
+		helpArgs := []string{parts[0], "help"}
+		helpArgs = append(helpArgs, parts[1:]...)
+		return helpStrategy{args: helpArgs, language: "help"}, true
+	case "man":
+		// Man page only for root-level commands; subcommand man pages are rarely
+		// well-formed and add noise.
+		if len(parts) != 1 {
+			return helpStrategy{}, false
+		}
+		return helpStrategy{args: []string{"man", parts[0]}, language: "man"}, true
+	default:
+		fmt.Fprintf(os.Stderr, "replete: unknown help form %q (skipping)\n", form)
+		return helpStrategy{}, false
+	}
+}
+
+// DefaultHelpForms is the help-form precedence used when a caller passes no
+// forms. It mirrors the built-in config default.
+var DefaultHelpForms = []string{"--help", "help", "man"}
+
+// helpStrategies returns the ordered set of strategies to try for command,
+// following the user-configured precedence in forms. Forms that don't apply at
+// this command level (man for subcommands, help for root commands) are dropped,
+// so a single precedence list works for both root and subcommand invocations.
+func helpStrategies(command string, forms []string) []helpStrategy {
 	parts := strings.Fields(command)
 	if len(parts) == 0 {
 		return nil
 	}
+	if len(forms) == 0 {
+		forms = DefaultHelpForms
+	}
 
 	// Strip a leading privilege escalator when there is an underlying command,
-	// so we fetch help directly from the real binary.
+	// so we fetch help directly from the real binary. Independent of config.
 	if privilegeEscalators[parts[0]] && len(parts) > 1 {
 		parts = parts[1:]
 	}
 
 	var strats []helpStrategy
-
-	// Standard flags tried first since they're the most reliable.
-	strats = append(strats,
-		helpStrategy{args: append(append([]string{}, parts...), "--help"), language: "help"},
-		helpStrategy{args: append(append([]string{}, parts...), "-h"), language: "help"},
-	)
-
-	// "<cmd> help <sub...>" — only meaningful when there is a subcommand to ask
-	// about; without one, "<cmd> help" is often interpreted as running a command
-	// named "help" (e.g. sudo would try to execute help as root).
-	if len(parts) > 1 {
-		helpArgs := []string{parts[0], "help"}
-		helpArgs = append(helpArgs, parts[1:]...)
-		strats = append(strats, helpStrategy{args: helpArgs, language: "help"})
+	for _, form := range forms {
+		if s, ok := strategyForForm(form, parts); ok {
+			strats = append(strats, s)
+		}
 	}
-
-	// Man page only for root-level commands.
-	if len(parts) == 1 {
-		strats = append(strats, helpStrategy{args: []string{"man", parts[0]}, language: "man"})
-	}
-
 	return strats
 }
 
@@ -127,76 +148,94 @@ func runStrategy(ctx context.Context, strat helpStrategy) (text string, exitZero
 	return text, err == nil
 }
 
-// bestHelp tries all strategies concurrently and returns the text and bat
-// language hint for the richest result. Selection prefers zero-exit results;
-// among equal exit status it picks the one with the most lines.
-func bestHelp(ctx context.Context, command string) (text, language string, err error) {
-	strats := helpStrategies(command)
+// candidate is the captured result of running one help strategy.
+type candidate struct {
+	text     string
+	language string
+	lines    int
+	exitZero bool
+}
 
-	type candidate struct {
-		text     string
-		language string
-		lines    int
-		exitZero bool
+// selectHelp applies the precedence-with-quality-gate rule to results listed in
+// configured-precedence order. The first form that exits zero with non-empty
+// output wins; if none exit cleanly, it falls back to the richest non-empty
+// result. Returns the winning index, or -1 if every result is empty.
+func selectHelp(results []candidate) int {
+	for i, c := range results {
+		if c.exitZero && strings.TrimSpace(c.text) != "" {
+			return i
+		}
+	}
+	best := -1
+	for i, c := range results {
+		if strings.TrimSpace(c.text) == "" {
+			continue
+		}
+		if best == -1 || c.lines > results[best].lines {
+			best = i
+		}
+	}
+	return best
+}
+
+// bestHelp tries the configured strategies for command and returns the text and
+// bat language hint for the selected result (see selectHelp).
+//
+// When sequential is true the strategies are run in precedence order and the
+// first clean success short-circuits the rest — used by the latency-sensitive
+// instant flow. When false they run concurrently and selection is applied after
+// all complete — used by the crawl flow, which already saturates the machine.
+func bestHelp(ctx context.Context, command string, forms []string, sequential bool) (text, language string, err error) {
+	strats := helpStrategies(command, forms)
+	if len(strats) == 0 {
+		return "", "", fmt.Errorf("no help strategies for %q", command)
 	}
 
 	results := make([]candidate, len(strats))
-	var wg sync.WaitGroup
-	for i, s := range strats {
-		wg.Add(1)
-		go func(i int, s helpStrategy) {
-			defer wg.Done()
+
+	if sequential {
+		for i, s := range strats {
 			t, z := runStrategy(ctx, s)
-			results[i] = candidate{
-				text:     t,
-				language: s.language,
-				lines:    strings.Count(t, "\n"),
-				exitZero: z,
+			results[i] = candidate{text: t, language: s.language, lines: strings.Count(t, "\n"), exitZero: z}
+			// Short-circuit on the first clean success in precedence order.
+			if z && strings.TrimSpace(t) != "" {
+				return t, s.language, nil
 			}
-		}(i, s)
-	}
-	wg.Wait()
-
-	best := -1
-	for i, c := range results {
-		if c.text == "" {
-			continue
 		}
-		if best == -1 {
-			best = i
-			continue
+	} else {
+		var wg sync.WaitGroup
+		for i, s := range strats {
+			wg.Add(1)
+			go func(i int, s helpStrategy) {
+				defer wg.Done()
+				t, z := runStrategy(ctx, s)
+				results[i] = candidate{text: t, language: s.language, lines: strings.Count(t, "\n"), exitZero: z}
+			}(i, s)
 		}
-		b := results[best]
-		if c.exitZero && !b.exitZero {
-			best = i
-			continue
-		}
-		if !c.exitZero && b.exitZero {
-			continue
-		}
-		if c.lines > b.lines {
-			best = i
-		}
+		wg.Wait()
 	}
 
+	best := selectHelp(results)
 	if best == -1 {
 		return "", "", fmt.Errorf("no help found for %q", command)
 	}
 	return results[best].text, results[best].language, nil
 }
 
-// GetHelp returns the best available help text for command by trying multiple
-// strategies (--help, -h, help <sub>, man) and selecting the richest result.
-// A non-zero exit code is not treated as an error if output was produced.
-func GetHelp(ctx context.Context, command string) (string, error) {
-	text, _, err := bestHelp(ctx, command)
+// GetHelp returns the best available help text for command, trying the help
+// forms in forms in precedence order and selecting per selectHelp. Strategies
+// run concurrently. A non-zero exit code is not treated as an error if output
+// was produced.
+func GetHelp(ctx context.Context, command string, forms []string) (string, error) {
+	text, _, err := bestHelp(ctx, command, forms, false)
 	return text, err
 }
 
-// GetHelpWithLanguage is like GetHelp but also returns the bat language hint
-// ("help" or "man") so callers can syntax-highlight the output appropriately.
-func GetHelpWithLanguage(ctx context.Context, command string) (text, language string, err error) {
-	return bestHelp(ctx, command)
+// GetHelpWithLanguage is like GetHelp but runs the forms sequentially (stopping
+// at the first clean success) and also returns the bat language hint ("help" or
+// "man") so callers can syntax-highlight the output appropriately.
+func GetHelpWithLanguage(ctx context.Context, command string, forms []string) (text, language string, err error) {
+	return bestHelp(ctx, command, forms, true)
 }
 
 // ParseHelp sends help text to the LLM and returns the parsed tokens.

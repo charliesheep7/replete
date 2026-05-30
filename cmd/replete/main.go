@@ -29,6 +29,10 @@ var (
 	flagThrottle int
 	flagDepth    int
 	flagVerbose  bool
+
+	// helpFormsParsed holds the resolved help-form precedence for the crawl
+	// flow, populated from config in the root PersistentPreRunE.
+	helpFormsParsed []string
 )
 
 const (
@@ -109,6 +113,7 @@ help — with no LLM calls at completion time.`,
 		if !pf.Changed("depth") {
 			flagDepth = config.Depth(cfg)
 		}
+		helpFormsParsed = config.HelpParsed(cfg)
 		return nil
 	}
 
@@ -139,9 +144,10 @@ func newProvider() (parser.LLMClient, error) {
 
 func newCrawler(client parser.LLMClient, d *display) *parser.Crawler {
 	c := &parser.Crawler{
-		Client: client,
-		Model:  flagModel,
-		Sem:    make(chan struct{}, flagThrottle),
+		Client:    client,
+		Model:     flagModel,
+		Sem:       make(chan struct{}, flagThrottle),
+		HelpForms: helpFormsParsed,
 	}
 	if d != nil {
 		c.OnParsing = d.parsing
@@ -549,6 +555,7 @@ can fall back to its native help binding instead.`,
 						Separator:     config.FzfSeparator(cfg),
 						FzfOptions:    config.FzfOptions(cfg),
 						BatOptions:    config.BatOptions(cfg),
+						HelpForms:     config.HelpInstant(cfg),
 						NoPlaceholder: noPlaceholder,
 					}
 					result, err := complete.FallbackPick(cmd.Context(), args[0], cursorPos, opts)

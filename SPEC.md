@@ -174,8 +174,23 @@ uv     0.11.8    2026-05-02T17:09
 Runs `<command> --help` (or `<command> -h` for `git` subcommands) to capture the help text, then sends it to an LLM with the structured extraction system prompt to produce an array of Token objects. Prints the tokens as JSON to stdout. Does **not** write to the database.
 
 **Help invocation rules:**
-- Default: `<command> --help`
-- Exception: if the command starts with `git` and contains a space (i.e., it's a `git` subcommand), use `-h` instead of `--help`
+
+replete tries a configurable, ordered set of *help forms* to capture a command's help text. The forms and their order come from the `help` section of the config file:
+
+```json
+"help": {
+  "parsed":  ["--help", "help", "man"],
+  "instant": ["--help", "help", "man"]
+}
+```
+
+- `parsed` controls the LLM-fed crawl flow (`add`/`parse`); `instant` controls the live fallback picker.
+- Recognized forms: `--help` → `<cmd> --help`; `-h` → `<cmd> -h`; `help` → `<cmd> help <sub>`; `man` → `man <cmd>`.
+- `-h` is recognized but excluded from the defaults: it is almost always a `--help` alias (so it adds nothing) and some tools repurpose it (`df -h`, `sort -h`), which would yield non-help output. Add it to a list explicitly if a tool needs it.
+- Forms that don't apply at the current level are dropped automatically: `man` is root-only, `help` is subcommand-only. Unknown forms are skipped with a warning.
+- A leading privilege escalator (`sudo`/`doas`/`pkexec`) is always stripped so help is fetched from the underlying binary.
+
+**Selection:** the first form (in configured order) that exits zero with non-empty output wins. If none exit cleanly, the richest non-empty result (by line count) is used. The `instant` flow runs forms sequentially and stops at the first clean success (low latency); the `parsed` flow runs them concurrently and selects afterward.
 
 Both stdout and stderr of the help command are captured.
 
